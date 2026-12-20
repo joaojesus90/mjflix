@@ -5,7 +5,8 @@ export const setKeys = (k) => { keys = { ...keys, ...k }; };
 export const hasOmdb = () => !!keys.omdb;
 
 const mem = new Map();
-const PFX = 'oqv:c:';
+const PFX = 'oqv:c2:';
+try { Object.keys(localStorage).filter((x) => x.startsWith('oqv:c:')).forEach((x) => localStorage.removeItem(x)); } catch { /* ignora */ }
 function cacheGet(k) {
   if (mem.has(k)) { const c = mem.get(k); if (c.t > Date.now()) return c.v; }
   try { const c = JSON.parse(localStorage.getItem(PFX + k)); if (c && c.t > Date.now()) { mem.set(k, c); return c.v; } } catch { /* ignora */ }
@@ -28,7 +29,7 @@ async function cached(k, ttl, fn) {
 export class KeyError extends Error {}
 async function tmdb(path, params = {}, key = keys.tmdb) {
   const u = new URL(T + path), bearer = key && key.length > 40, o = {};
-  Object.entries({ language: 'pt-PT', ...params }).forEach(([a, b]) => u.searchParams.set(a, b));
+  Object.entries({ language: 'en-US', ...params }).forEach(([a, b]) => u.searchParams.set(a, b));
   if (bearer) o.headers = { Authorization: 'Bearer ' + key }; else u.searchParams.set('api_key', key || '');
   for (let i = 0; ; i++) {
     const r = await fetch(u, o);
@@ -59,9 +60,10 @@ export const trending = () => cached('tr', 12 * H, async () => many(await tmdb('
 export const discover = (p) => cached('d:' + JSON.stringify(p), 24 * H, async () => many(await tmdb('/discover/tv', { include_adult: 'false', ...p })));
 
 export const details = (id) => cached('i:' + id, 8 * H, async () => {
-  const d = await tmdb('/tv/' + id, { append_to_response: 'external_ids,watch/providers' });
-  let overview = d.overview;
-  if (!overview) { try { overview = (await tmdb('/tv/' + id, { language: 'en-US' })).overview; } catch { /* sem sinopse */ } }
+  const d = await tmdb('/tv/' + id, { append_to_response: 'external_ids,watch/providers,translations' });
+  // Títulos e cartazes em inglês, sinopse em português quando existe.
+  const tr = (d.translations?.translations || []).filter((t) => t.iso_639_1 === 'pt' && t.data?.overview);
+  const overview = (tr.find((t) => t.iso_3166_1 === 'PT') || tr[0])?.data.overview || d.overview;
   const pt = d['watch/providers']?.results?.PT || {};
   const ep = (e) => e && { s: e.season_number, n: e.episode_number, name: e.name, date: e.air_date, type: e.episode_type };
   const last = ep(d.last_episode_to_air);

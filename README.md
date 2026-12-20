@@ -21,7 +21,7 @@ As chaves do TMDB e do OMDb nunca vão para este repositório: ficam no Firestor
 
 ## Créditos
 
-Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Disponibilidade: JustWatch. Dias e horas: TVmaze (CC BY-SA). Notas: OMDb. Ícones: Lucide (ISC). Tipo de letra: Schibsted Grotesk (OFL).
+Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Disponibilidade: JustWatch. Dias e horas: TVmaze (CC BY-SA). Notas: OMDb. Ícones: Lucide (ISC). Tipo de letra: Schibsted Grotesk, Limelight e Fredoka (OFL).
 
 ## Publicar
 

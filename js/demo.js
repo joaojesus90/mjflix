@@ -19,7 +19,7 @@ const D = [
 ];
 const R = { 13: [21, 27, 28, 30], 10: [28, 21, 27], 11: [24, 25, 28], 12: [22, 32, 29], 8: [22, 29], 9: [25, 30], 14: [31, 30, 25], 1: [26, 23], 2: [23, 26], 7: [25, 31], 15: [24], 16: [24] };
 const by = (id) => D.find((d) => d[0] === +id);
-const sl = (d) => ({ id: d[0], name: d[1], original_name: d[1], first_air_date: d[2] + '-03-01', genre_ids: d[3], poster_path: null, vote_average: d[6], vote_count: 900, popularity: 50 });
+const sl = (d) => ({ id: d[0], name: d[1], original_name: d[1], first_air_date: d[2] + '-03-01', genre_ids: d[3], poster_path: window.OQV_IMG ? `/p${d[0]}.jpg` : null, vote_average: d[6], vote_count: 900, popularity: 50 });
 const ok = (v, s = 200) => Promise.resolve(new Response(JSON.stringify(v), { status: s, headers: { 'Content-Type': 'application/json' } }));
 export function answer(url) {
   const u = new URL(url), p = u.pathname.replace('/3', ''), q = u.searchParams;
@@ -33,7 +33,7 @@ export function answer(url) {
     }
     const d = by(p.split('/')[2]); if (!d) return ok({}, 404);
     const ep = (n) => ({ season_number: 1, episode_number: 8, name: 'Episódio de exemplo', air_date: day(n), episode_type: d[0] === 15 ? 'finale' : 'standard', runtime: d[4] });
-    return ok({ ...sl(d), genres: d[3].map((id) => ({ id })), genre_ids: undefined, overview: 'Aqui aparece a sinopse verdadeira, vinda do TMDB, quando a app estiver ligada às fontes.', episode_run_time: [d[4]], number_of_seasons: 1, number_of_episodes: 8, status: 'Returning Series', networks: d[5] ? [{ name: d[5] }] : [], external_ids: { imdb_id: 'tt' + d[0] }, 'watch/providers': { results: d[5] ? { PT: { flatrate: [{ provider_name: d[5] }] } } : {} }, next_episode_to_air: d[7] ? ep(d[7]) : null, last_episode_to_air: ep(-5) });
+    return ok({ ...sl(d), genres: d[3].map((id) => ({ id })), genre_ids: undefined, backdrop_path: window.OQV_IMG ? `/b${d[0]}.jpg` : null, overview: 'Aqui aparece a sinopse verdadeira, vinda do TMDB, quando a app estiver ligada às fontes.', episode_run_time: [d[4]], number_of_seasons: 1, number_of_episodes: 8, status: 'Returning Series', networks: d[5] ? [{ name: d[5] }] : [], external_ids: { imdb_id: 'tt' + d[0] }, 'watch/providers': { results: d[5] ? { PT: { flatrate: [{ provider_name: d[5] }] } } : {} }, next_episode_to_air: d[7] ? ep(d[7]) : null, last_episode_to_air: ep(-5) });
   }
   if (u.hostname === 'www.omdbapi.com') { const d = by((q.get('i') || '').slice(2)); return ok({ imdbRating: d ? String(d[6]) : 'N/A', Ratings: d && d[0] % 2 ? [{ Source: 'Rotten Tomatoes', Value: '90%' }] : [] }); }
   return ok({}, 404);

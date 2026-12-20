@@ -8,6 +8,16 @@ import { install } from './demo.js';
 
 const DEMO = window.OQV_DEMO || new URLSearchParams(location.search).has('demo');
 if (DEMO) install();
+const LOOKS = { cinema: ['Cinema', '#0e0e12'], bilheteira: ['Bilheteira', '#3a0d18'], noite: ['Noite', '#1a1a4b'] };
+function look(k) {
+  if (k) { try { localStorage.setItem('oqv:look', k); } catch { /* só nesta visita */ } }
+  let v = k; try { v ||= localStorage.getItem('oqv:look'); } catch { /* ignora */ }
+  if (!LOOKS[v]) v = 'cinema';
+  document.documentElement.dataset.look = v;
+  document.querySelector('meta[name=theme-color]').content = LOOKS[v][1];
+  return v;
+}
+look();
 const $ = (s) => document.querySelector(s);
 const VERSION = document.querySelector('meta[name=version]')?.content || '';
 const vText = (v) => { const d = new Date(v); return isNaN(d) ? 'desconhecida' : d.toLocaleString('pt-PT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }); };
@@ -78,21 +88,28 @@ function vHoje() {
     if (d?.ep && inDays(d.ep.when) >= 0 && inDays(d.ep.when) < 7) rows.push({ s, d }); else if (s.status === 'watching') rest.push({ s, d });
   }
   rows.sort((a, b) => a.d.ep.when - b.d.ep.when);
+  const first = rows.shift(), n0 = first || (!wait && [...rest, ...act.map((s) => ({ s, d: S.info[s.id] }))].find((x) => x.d));
   const days = {};
   rows.forEach((r) => { (days[+d0(r.d.ep.when)] ||= []).push(r); });
   const p = pending().length, want = by('want');
-  return `${p ? `<button class="ask" data-a="tab" data-v="deck">${icon('deck')}<span><b>O que acharam de ${p} ${p === 1 ? 'série' : 'séries'}?</b> Um toque em cada uma, e as sugestões ficam mais certeiras.</span>${icon('next')}</button>` : ''}
-  <h1>Esta semana</h1>
+  return `${n0 ? star(n0, !!first) : wait ? '<div class="sk star"></div>' : ''}${p ? `<button class="ask" data-a="tab" data-v="deck">${icon('deck')}<span><b>O que acharam de ${p} ${p === 1 ? 'série' : 'séries'}?</b> Um toque em cada uma, e as sugestões ficam mais certeiras.</span>${icon('next')}</button>` : ''}
+  ${rows.length || !n0 ? '<h2 class="sec big">Esta semana</h2>' : ''}
   <div class="week">${Object.entries(days).map(([t, rs]) => `<section class="day"><h2>${dayName(+t)}</h2>${rs.map(({ s, d }) => `
     <button class="ep" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<span class="epx"><b class="ept">${esc(s.title)}</b>
     <span>${epCode(d.ep)}${d.ep.name ? ', ' + esc(d.ep.name) : ''}</span>
     <span class="dim">${d.ep.timed ? hour(d.ep.when) + ', ' : ''}${esc(d.platforms[0] || d.airing?.channel || d.networks[0] || 'canal por confirmar')}</span>
     <span class="tags">${d.ep.type === 'finale' ? '<i class="tag fin">Último da temporada</i>' : ''}${s.status === 'want' ? '<i class="tag">Querem ver</i>' : ''}</span></span></button>`).join('')}</section>`).join('')}</div>
-  ${wait ? '<div class="sk ep"></div><div class="sk ep"></div>' : !rows.length ? `<p class="lead">Nenhuma das vossas séries tem episódio novo nos próximos 7 dias. Boa altura para começar outra.</p>` : ''}
+  ${wait ? '<div class="sk ep"></div>' : !first ? `<p class="lead">Nenhuma das vossas séries tem episódio novo nos próximos 7 dias. Boa altura para começar outra.</p>` : ''}
   ${rest.length ? `<section><h2 class="sec">Também estão a ver</h2>${rest.map(({ s, d }) => `<button class="row" data-a="open" data-id="${s.id}">${poster(s, 'w185')}<span><b>${esc(s.title)}</b><span class="dim">${nextLine(d)}</span></span></button>`).join('')}</section>` : ''}
   ${want.length ? `<section><h2 class="sec">À vossa espera</h2><div class="shelf">${want.map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s)}<b>${esc(s.title)}</b>${s.by ? `<span class="mk">Pedida por ${esc(s.by)}</span>` : ''}</button>`).join('')}</div></section>` : ''}
   ${pool().length > 1 ? `<button class="kask" data-a="kiara">${CAT}<span><b>Não se decidem?</b>A Kiara escolhe entre as que têm à espera.</span></button>` : ''}
   <button class="btn pri wide" data-a="tab" data-v="sug">${icon('spark')}Sugerir a próxima série</button>`;
+}
+function star({ s, d }, soon) {
+  const b = api.img(d.backdrop, 'w1280');
+  return `<button class="star ${b ? '' : 'nob h' + hue(s.title)}" data-a="open" data-id="${s.id}">${b ? `<img src="${b}" alt="" decoding="async">` : ''}<span class="sx"><span class="st">${esc(s.title)}</span>
+  <span class="sd">${soon ? `${dayName(d.ep.when)}${d.ep.timed ? ' às ' + hour(d.ep.when) : ''}` : nextLine(d)}</span>
+  <span>${[soon && epCode(d.ep), d.platforms[0] || d.airing?.channel || d.networks[0]].filter(Boolean).map(esc).join(', ')}</span>${soon && d.ep.type === 'finale' ? '<span class="tags"><i class="tag fin">Último da temporada</i></span>' : ''}</span></button>`;
 }
 function nextLine(d) {
   if (!d) return 'Sem informação de momento';
@@ -125,7 +142,8 @@ function vDeck() {
   const c = deckNow(), mine = c && S.shows[c.id], left = pending().length;
   if (S.deckErr && !c) return `<h1>Já viram esta?</h1>${errBox(S.deckErr, 'redeck')}`;
   if (!c) return `<h1>Já viram esta?</h1>${S.deck ? `<div class="empty"><h2>Por agora é tudo</h2><p>Já temos muito por onde escolher. Vejam o que sugerimos.</p><button class="btn pri" data-a="tab" data-v="sug">Ver sugestões</button></div>` : '<div class="sk big"></div>'}`;
-  return `<div class="deck"><h1>${mine ? 'O que acharam?' : 'Já viram esta?'}</h1>
+  const am = api.img(c.poster, 'w185');
+  return `${am ? `<div class="amb" aria-hidden="true"><img src="${am}" alt=""></div>` : ''}<div class="deck"><h1>${mine ? 'O que acharam?' : 'Já viram esta?'}</h1>
   <button class="pb bigp" data-a="open" data-id="${c.id}" aria-label="Ver detalhes de ${esc(c.title)}">${poster(c, 'w500', 1)}</button>
   <p class="dt"><b>${esc(c.title)}</b>${c.year ? `<span class="dim"> ${c.year}</span>` : ''}</p>
   ${S.step === 'unseen' && !mine ? `<div class="acts"><button class="btn pri" data-a="dmark" data-id="${c.id}" data-v="want">${icon('plus')}Quero ver</button><button class="btn" data-a="dmark" data-id="${c.id}" data-v="no">${icon('x')}Não interessa</button></div><button class="lnk" data-a="step" data-v="base">${icon('back')}Afinal já vimos</button>`
@@ -220,7 +238,7 @@ function toast(t, fn, ms = 5000) {
 function save(id, patch, text) {
   const old = S.shows[id], k = known(id);
   if (!k) return;
-  const s = { id, title: k.title, year: k.year ?? null, poster: k.poster ?? null, genres: k.genres || [], status: 'seen', rating: null, at: Date.now(), ...(old || {}), ...patch };
+  const s = { id, title: k.title, year: k.year ?? null, poster: k.poster ?? null, genres: k.genres || [], status: 'seen', rating: null, lang: 'en', at: Date.now(), ...(old || {}), ...patch };
   if (patch.status === 'want' && old?.status !== 'want') s.by = S.user?.displayName?.split(' ')[0] || null;
   if (patch.status && old?.status !== patch.status) s.at = Date.now();
   S.ranked = null;
@@ -262,6 +280,7 @@ async function openSettings() {
   const m = DEMO ? {} : await store.getMeta().catch(() => ({}));
   sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="sb top"><h1>Definições</h1>
   <p>${store.kind === 'cloud' ? `Sessão de ${esc(S.user?.email)}. A lista é partilhada entre os dois.` : 'Modo local: a lista está só neste telemóvel. Para a partilhar, falta ligar o Firebase.'}</p>
+  <h2 class="sec">Visual</h2><div class="looks" role="group" aria-label="Visual">${Object.entries(LOOKS).map(([k, [t, c]]) => `<button data-a="look" data-v="${k}" aria-pressed="${look() === k}"><i style="background:${c}"></i>${t}</button>`).join('')}</div>
   ${DEMO ? '' : `<h2 class="sec">Chaves</h2>${keyForm(m)}`}
   ${store.kind === 'cloud' ? '<button class="btn wide" data-a="logout">Terminar sessão</button>' : ''}
   <h2 class="sec">Versão</h2><p>Publicada a ${vText(VERSION)}.</p><p class="dim" id="ver">A ver se há uma mais recente</p>
@@ -301,6 +320,7 @@ const A = {
   srate(b) { const id = +b.dataset.id, r = +b.dataset.v; save(id, { rating: S.shows[id]?.rating === r ? null : r }); },
   remove(b) { const id = +b.dataset.id, old = S.shows[id]; Promise.resolve(store.del(id)).catch(() => {}); S.ranked = null; toast(`${old.title} saiu da lista`, () => store.put(old)); },
   undo() { undo?.(); undo = null; $('#toast').classList.remove('on'); },
+  look(b) { look(b.dataset.v); document.querySelectorAll('.looks button').forEach((x) => x.setAttribute('aria-pressed', x === b)); },
   kiara() { kiara(); }, kagain(b) { kiara(+b.dataset.id); },
   kgo(b) { const id = +b.dataset.id, t = known(id).title; sheet.close(); save(id, { status: 'watching' }, `${t} está em "A ver". Bom serão!`); },
   close() { sheet.close(); }, settings() { openSettings(); }, reload() { location.reload(); },
@@ -335,6 +355,15 @@ document.addEventListener('submit', async (e) => {
 });
 
 /* ---------- arranque ---------- */
+// As séries guardadas antes da mudança para inglês recebem o título e o cartaz novos, sem tocar nas avaliações.
+let fixing = false;
+async function toEnglish() {
+  const old = Object.values(S.shows).filter((s) => s.lang !== 'en');
+  if (fixing || !old.length) return;
+  fixing = true;
+  const got = await Promise.allSettled(old.map((s) => api.details(s.id)));
+  got.forEach((g) => { const s = g.value && S.shows[g.value.id]; if (s) Promise.resolve(store.put({ ...s, title: g.value.title, poster: g.value.poster, lang: 'en' })).catch(() => {}); });
+}
 async function seed(have) {
   let n = 0, miss = [];
   for (const [title, year, status] of SEEDS) {
@@ -344,7 +373,7 @@ async function seed(have) {
     // Só aceita nome igual e ano próximo: mais vale faltar uma do que entrar a errada.
     const s = eq.find((x) => x.year === year) || eq.find((x) => x.year && Math.abs(x.year - year) <= 1);
     if (!s) { miss.push(title); continue; }
-    if (!have[s.id]) await store.put({ id: s.id, title: s.title, year: s.year, poster: s.poster, genres: s.genres, status, rating: null, at: Date.now() + n });
+    if (!have[s.id]) await store.put({ id: s.id, title: s.title, year: s.year, poster: s.poster, genres: s.genres, status, rating: null, lang: 'en', at: Date.now() + n });
   }
   await store.setMeta({ seeded: true });
   return miss;
@@ -368,6 +397,7 @@ async function start() {
       if (!ready) return;
       const was = S.gate; S.gate = null;
       render(!was); if (was || S.tab === 'hoje') loadInfo();
+      toEnglish();
       if (sheet.open && S.cur) { const y = sheet.scrollTop; const t = $('#toast'); document.body.append(t); drawShow(S.cur); sheet.append(t); sheet.scrollTop = y; }
       if (!first && S.tab === 'deck' && !S.deck && !S.deckErr) loadDeck();
     };
