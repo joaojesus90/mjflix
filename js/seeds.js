@@ -1,6 +1,9 @@
 // Quem usa a app: nome e artigo, para as frases.
 export const US = [['Miriam', 'a'], ['João', 'o']];
 
+// Frases de partida. As vossas, a sério, escrevem-se na app e ficam só na vossa base de dados.
+export const PHRASES = ['A Kiara falou, está falado.', 'Só mais um episódio. Sim, sim.', 'Quem adormecer primeiro perde o voto.', 'Ninguém avança episódios sozinho.'];
+
 // Lista inicial. As vistas entram sem avaliação: a app pergunta na primeira vez.
 export const SEEDS = [
   ['Below Deck', 2013, 'watching'],

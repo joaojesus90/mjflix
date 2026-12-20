@@ -1,9 +1,10 @@
 import { firebaseConfig } from '../config.js';
-import { SEEDS, US } from './seeds.js';
+import { SEEDS, US, PHRASES } from './seeds.js';
 import { localStore, cloudSession } from './store.js';
 import * as api from './api.js';
 import { rank, pick, reason, pitch, MOODS, LENGTHS, G } from './model.js';
 import { icon } from './icons.js';
+import { MARK } from './logo.js';
 import { install } from './demo.js';
 
 const DEMO = window.OQV_DEMO || new URLSearchParams(location.search).has('demo');
@@ -24,7 +25,7 @@ const vText = (v) => { const d = new Date(v); return isNaN(d) ? 'desconhecida' :
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const app = $('#app'), sheet = $('#sheet');
 const S = {
-  tab: 'hoje', shows: {}, info: {}, last: {}, ov: {}, full: {}, user: null, gate: 'a-carregar', msg: '', f: {}, sug: null, sugErr: null, seen: new Set(), ranked: null,
+  tab: 'hoje', shows: {}, info: {}, last: {}, ov: {}, full: {}, meta: {}, user: null, gate: 'a-carregar', msg: '', f: {}, sug: null, sugErr: null, seen: new Set(), ranked: null,
   deck: null, deckErr: null, deckSkip: new Set(), step: 'base', list: 'watching', find: null, q: '',
 };
 let store, session, busy = 0, findBusy = 0;
@@ -70,7 +71,30 @@ const active = () => Object.fromEntries(Object.entries(S.shows).filter(([, s]) =
 const WANT_MAX = 10;
 const trailer = (d, cls = 'btn') => { const u = d.trailer ? `https://www.youtube.com/watch?v=${d.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${d.title} ${d.year || ''} series trailer`)}`; return `<a class="${cls}" href="${u}" target="_blank" rel="noopener">${icon('play')}${d.trailer ? 'Ver trailer' : 'Procurar trailer'}</a>`; };
 const by = (st) => Object.values(S.shows).filter((s) => s.status === st).sort((a, b) => b.at - a.at);
-const errBox = (e, act) => `<div class="empty"><h2>${e instanceof api.KeyError ? 'A chave do TMDB deixou de funcionar' : 'Não conseguimos falar com o catálogo'}</h2><p>${e instanceof api.KeyError ? 'Abram as definições e colem uma chave nova.' : 'Vejam se têm internet e tentem outra vez. A vossa lista está guardada.'}</p><button class="btn pri" data-a="${e instanceof api.KeyError ? 'settings' : act}">${e instanceof api.KeyError ? 'Abrir definições' : 'Tentar outra vez'}</button></div>`;
+const errBox = (e, act) => `<div class="empty"><h2>${e instanceof api.KeyError ? 'A chave do TMDB deixou de funcionar' : 'Não conseguimos falar com o catálogo'}</h2><p>${e instanceof api.KeyError ? 'Abram as definições e colem uma chave nova.' : 'Vejam se têm internet e tentem outra vez. A vossa lista está guardada.'}</p><button class="btn pri" data-a="${e instanceof api.KeyError ? 'keys' : act}">${e instanceof api.KeyError ? 'Abrir definições' : 'Tentar outra vez'}</button></div>`;
+
+/* ---------- só nosso ---------- */
+const plain = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const me = () => US.find(([n]) => plain(S.user?.displayName).startsWith(plain(n)))?.[0] || null;
+const [HER, HIM] = [US[0][0], US[1][0]];
+const phrases = () => (S.meta.phrases?.length ? S.meta.phrases : PHRASES);
+const today = () => phrases()[Math.floor(d0(Date.now()) / 864e5) % phrases().length];
+const anyPhrase = () => phrases()[Math.floor(Math.random() * phrases().length)];
+const DED = `Miri,\n\npediste uma app para ser mais fácil escolhermos a próxima série. Aqui está ela.\n\nFoi feita só para nós dois, com as séries que já vimos juntos. Quando não nos entendermos, a Kiara desempata.\n\n${HIM}`;
+function dedication(preview) {
+  const t = S.meta.ded || DED;
+  sheet.innerHTML = `<div class="ded"><div class="dk">${CAT}</div>${t.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}<button class="btn pri" data-a="${preview ? 'close' : 'dedok'}">${preview ? 'Fechar' : 'Vamos a isso'}</button></div>`;
+  if (!sheet.open) sheet.showModal();
+}
+// Só aparece depois de o João a entregar, e uma vez, a quem não é ele.
+function maybeDed() { if (S.meta.dedOn && !S.meta.dedSeen && S.user && me() !== HIM && !sheet.open) dedication(); }
+function intro() {
+  let seen; try { seen = sessionStorage.getItem('oqv:intro'); sessionStorage.setItem('oqv:intro', '1'); } catch { seen = 1; }
+  if (seen || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const el = document.createElement('div'); el.id = 'intro'; el.setAttribute('aria-hidden', 'true'); el.innerHTML = MARK;
+  el.addEventListener('click', () => el.remove());
+  document.body.append(el); setTimeout(() => el.classList.add('bye'), 1250); setTimeout(() => el.remove(), 1700);
+}
 
 /* ---------- a Kiara decide ---------- */
 const CAT = `<svg class="cat" viewBox="0 0 160 150" aria-hidden="true"><path class="tail" d="M121 92c20 2 25 16 20 30-3 9-1 16 7 19" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round"/><path d="M22 100c0-30 16-46 34-52h40c22 5 37 24 37 52z" fill="currentColor"/><path d="M28 58c-1-14-1-30 2-42 1-4 5-4 8-1l14 14c6-2 18-2 24 0l14-14c3-3 7-3 8 1 3 12 3 28 2 42 0 20-15 32-36 32S28 78 28 58z" fill="currentColor"/><g fill="none" stroke="var(--face,#10231f)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><g class="eyes"><path d="M43 57c3-5 10-5 13 0M72 57c3-5 10-5 13 0"/></g><path d="M61 67h6l-3 4zM64 71c-1 5-6 6-9 3M64 71c1 5 6 6 9 3M34 68l-15-3M34 74l-14 3M94 68l15-3M94 74l14 3M46 99v-8M84 99v-8"/></g></svg>`;
@@ -83,7 +107,7 @@ function kiara(skip) {
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
   const draw = (s, done) => {
     sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="kd ${done ? 'won' : ''}"><h1>${done ? 'A Kiara escolheu' : 'A Kiara está a pensar'}</h1>
-    <div class="kp">${CAT}${poster(s, 'w500', 1)}</div>${done ? `<p class="dt" role="status"><b>${esc(s.title)}</b></p><div class="acts"><button class="btn pri" data-a="kgo" data-id="${s.id}">${icon('play')}Vamos ver</button><button class="btn" data-a="kagain" data-id="${s.id}">${icon('refresh')}Outra vez</button></div><button class="lnk" data-a="open" data-id="${s.id}">Ver detalhes</button>` : ''}</div>`;
+    <div class="kp">${CAT}${poster(s, 'w500', 1)}</div>${done ? `<p class="dt" role="status"><b>${esc(s.title)}</b></p><p class="dim">${esc(anyPhrase())}</p><div class="acts"><button class="btn pri" data-a="kgo" data-id="${s.id}">${icon('play')}Vamos ver</button><button class="btn" data-a="kagain" data-id="${s.id}">${icon('refresh')}Outra vez</button></div><button class="lnk" data-a="open" data-id="${s.id}">Ver detalhes</button>` : ''}</div>`;
   };
   if (!sheet.open) sheet.showModal();
   if (still || all.length < 2) return draw(win, true);
@@ -120,8 +144,9 @@ function vHoje() {
   ${late.length + rest.length ? `<section><h2 class="sec">Continuar a ver</h2><div class="goes">${[...late, ...rest].map(goRow).join('')}</div></section>` : ''}
   ${fresh.length ? `<section><h2 class="sec">Há temporada nova</h2><div class="goes">${fresh.map(newRow).join('')}</div></section>` : ''}
   ${want.length ? `<section><h2 class="sec">À vossa espera</h2><div class="shelf">${want.slice(0, 5).map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s)}<b>${esc(s.title)}</b>${s.by ? `<span class="mk">Pedida por ${esc(s.by)}</span>` : ''}</button>`).join('')}</div></section>` : ''}
-  ${pool().length > 1 ? `<button class="kask" data-a="kiara">${CAT}<span><b>Não se decidem?</b>A Kiara escolhe entre as que têm à espera.</span></button>` : ''}
-  <button class="btn pri wide" data-a="tab" data-v="sug">${icon('spark')}Sugerir a próxima série</button>`;
+  ${pool().length > 1 ? `<button class="kask" data-a="kiara">${CAT}<span><b>Não se decidem?</b>A Kiara escolhe. ${esc(today())}</span></button>` : ''}
+  <button class="btn pri wide" data-a="tab" data-v="sug">${icon('spark')}Sugerir a próxima série</button>
+  <p class="sign">Feita pelo ${HIM} para a ${HER}. Só para nós dois, e para a Kiara.${S.meta.dedOn ? '<br><button class="lnk" data-a="ded">Ler a dedicatória</button>' : ''}</p>`;
 }
 // Temporada depois da última que viram. Só aparece em Hoje quando já saiu ou faltam até 14 dias.
 function newSeason(s) {
@@ -229,7 +254,7 @@ const TABS = [['hoje', 'home', 'Hoje', vHoje], ['sug', 'spark', 'Sugestões', vS
 
 /* ---------- entrada ---------- */
 function vGate() {
-  const brand = '<p class="mark">MJflix</p>';
+  const brand = '<p class="mark big">${MARK}<span>flix</span></p>';
   if (S.gate === 'login') return `<main class="gate">${brand}<h1>Sofá pronto?</h1><p>Entrem com a vossa conta Google. A lista é a mesma nos dois telemóveis.</p>${S.msg ? `<p class="err" role="alert">${esc(S.msg)}</p>` : ''}<button class="btn pri wide" data-a="login">Entrar com o Google</button></main>`;
   if (S.gate === 'sem-acesso') return `<main class="gate">${brand}<h1>Esta conta não tem acesso</h1><p>${esc(S.user?.email || '')} não está na lista de emails autorizados nas regras do Firestore.</p><button class="btn pri wide" data-a="logout">Usar outra conta</button></main>`;
   if (S.gate === 'erro') return `<main class="gate">${brand}<h1>Não foi possível abrir</h1><p>${esc(S.msg)}</p><button class="btn pri wide" data-a="reload">Tentar outra vez</button></main>`;
@@ -244,7 +269,7 @@ function render(keep) {
   if (S.gate) { app.innerHTML = S.html = vGate(); return; }
   const y = scrollY, car = $('.car')?.scrollLeft, chips = $('.chips')?.scrollLeft;
   const foc = document.activeElement?.id === 'q';
-  const html = `<header><span class="mark">MJflix</span><button class="ib" data-a="settings" aria-label="Definições">${icon('gear')}</button></header>
+  const html = `<header><button class="mark" data-a="tab" data-v="hoje" aria-label="MJflix, ir para Hoje">${MARK}<span>flix</span></button><button class="ib" data-a="settings" aria-label="Definições">${icon('gear')}</button></header>
   ${DEMO ? '<p class="demo">Exemplo com dados ilustrativos</p>' : ''}<main class="v-${S.tab}">${TABS.find((t) => t[0] === S.tab)[3]()}</main>
   <nav aria-label="Principal">${TABS.map(([k, i, t]) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(i)}<span>${t}</span>${k === 'deck' && pending().length ? `<em aria-label="${pending().length} por avaliar">${pending().length}</em>` : ''}</button>`).join('')}</nav>`;
   // Se nada mudou no ecrã, não o redesenha.
@@ -392,14 +417,18 @@ function progress(s, d) {
 }
 async function openSettings() {
   openId = null; delete sheet.dataset.d;
-  const m = DEMO ? {} : await store.getMeta().catch(() => ({}));
-  sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="sb top"><h1>Definições</h1>
-  <p>${store.kind === 'cloud' ? `Sessão de ${esc(S.user?.email)}. A lista é partilhada entre os dois.` : 'Modo local: a lista está só neste telemóvel. Para a partilhar, falta ligar o Firebase.'}</p>
-  <h2 class="sec">Visual</h2><div class="looks" role="group" aria-label="Visual">${Object.entries(LOOKS).map(([k, [t, c]]) => `<button data-a="look" data-v="${k}" aria-pressed="${look() === k}"><i style="background:${c}"></i>${t}</button>`).join('')}</div>
-  ${DEMO ? '' : `<h2 class="sec">Chaves</h2>${keyForm(m)}`}
-  ${store.kind === 'cloud' ? '<button class="btn wide" data-a="logout">Terminar sessão</button>' : ''}
-  <h2 class="sec">Versão</h2><p>Publicada a ${vText(VERSION)}.</p><p class="dim" id="ver">A ver se há uma mais recente</p>
-  <h2 class="sec">De onde vêm os dados</h2><p class="dim">Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Onde ver: JustWatch. Dias e horas: <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a> (CC BY-SA). Notas do IMDb e do Rotten Tomatoes: OMDb.</p></div>`;
+  const m = DEMO ? S.meta : await store.getMeta().catch(() => S.meta);
+  S.meta = { ...S.meta, ...m };
+  const cloud = store.kind === 'cloud', fold = (t, sub, body) => `<details class="fold"><summary><span><b>${t}</b><span class="dim">${sub}</span></span>${icon('next')}</summary><div class="fb">${body}</div></details>`;
+  sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="sb top set"><h1>Definições</h1>
+  <h2 class="lb">Visual</h2><div class="looks" role="group" aria-label="Visual">${Object.entries(LOOKS).map(([k, [t, c]]) => `<button data-a="look" data-v="${k}" aria-pressed="${look() === k}"><i style="background:${c}"></i>${t}</button>`).join('')}</div>
+  <div class="folds">
+  ${me() === HER ? '' : fold('Só nosso', 'Dedicatória e as vossas frases', `<label class="sel" for="ded">Dedicatória para a ${HER}</label><textarea id="ded" rows="9" maxlength="1500">${esc(S.meta.ded || DED)}</textarea><p class="hint">${S.meta.dedOn ? (S.meta.dedSeen ? 'Já foi lida.' : 'Entregue, ainda por ler.') : 'Ninguém a vê até a entregares.'} Aparece uma vez, quando ela abrir a app.</p>
+  <label class="sel" for="phr">As vossas frases, uma por linha</label><textarea id="phr" rows="6">${esc(phrases().join('\n'))}</textarea><p class="hint">Aparecem com a Kiara. Ficam só na vossa base de dados.</p>
+  <div class="acts"><button class="btn" data-a="ours">Guardar</button><button class="btn pri" data-a="ours" data-v="give">Entregar</button></div>`)}
+  ${fold('Conta', cloud ? esc(S.user?.email || '') : 'Só neste aparelho', cloud ? '<p>A lista é partilhada entre os dois.</p><button class="btn" data-a="logout">Terminar sessão</button>' : '<p>A lista está só neste aparelho, sem partilha.</p>')}
+  ${fold('Sobre', `Versão de ${vText(VERSION)}`, `<p id="ver" class="dim">A ver se há uma mais recente</p><p class="dim">Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Onde ver: JustWatch. Dias e horas: <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a> (CC BY-SA). Notas do IMDb e do Rotten Tomatoes: OMDb.</p>${DEMO ? '' : `<details class="keys"><summary>Trocar as chaves do catálogo</summary>${keyForm(m)}</details>`}`)}
+  </div></div>`;
   if (!sheet.open) sheet.showModal();
   const n = await newer(), el = $('#ver');
   if (el) el.innerHTML = n === null ? 'Não foi possível ver se há uma mais recente.' : n ? `Há uma mais recente, de ${vText(n)}. <button class="lnk" data-a="reload">${icon('refresh')}Atualizar</button>` : 'É a mais recente.';
@@ -448,15 +477,22 @@ const A = {
   remove(b) { const id = +b.dataset.id, old = S.shows[id]; Promise.resolve(store.del(id)).catch(() => {}); S.ranked = null; toast(`${old.title} saiu da lista`, () => store.put(old)); },
   undo() { undo?.(); undo = null; $('#toast').classList.remove('on'); },
   look(b) { look(b.dataset.v); document.querySelectorAll('.looks button').forEach((x) => x.setAttribute('aria-pressed', x === b)); },
+  ded() { dedication(true); },
+  dedok() { sheet.close(); S.meta.dedSeen = true; Promise.resolve(store.setMeta({ dedSeen: true })).catch(() => {}); },
+  async ours(b) {
+    const ded = $('#ded').value.trim().slice(0, 1500), phrases = $('#phr').value.split('\n').map((x) => x.trim().slice(0, 140)).filter(Boolean).slice(0, 40), give = b.dataset.v === 'give';
+    const m = { ded, phrases, ...(give ? { dedOn: true, dedSeen: false } : {}) };
+    try { await store.setMeta(m); Object.assign(S.meta, m); render(true); toast(give ? `Entregue. A ${HER} vê da próxima vez que abrir` : 'Guardado'); } catch { toast('Não ficou guardado. Tentem outra vez.'); }
+  },
   kiara() { kiara(); }, kagain(b) { kiara(+b.dataset.id); },
   kgo(b) { const id = +b.dataset.id, t = known(id).title; sheet.close(); save(id, { status: 'watching' }, `${t} está em "A ver". Bom serão!`); },
-  close() { sheet.close(); }, settings() { openSettings(); }, reload() { location.reload(); },
+  close() { sheet.close(); }, settings() { openSettings(); }, async keys() { await openSettings(); sheet.querySelectorAll('details').forEach((x) => { if (x.matches('.keys') || x.querySelector('.keys')) x.open = true; }); }, reload() { location.reload(); },
   async login() { try { S.msg = ''; await session.login(); } catch (e) { S.msg = e.code === 'auth/popup-blocked' ? 'O telemóvel bloqueou a janela do Google. Permitam janelas e tentem outra vez.' : e.code === 'auth/unauthorized-domain' ? 'Falta autorizar este endereço no Firebase, em Authentication, Settings, Authorized domains.' : 'A entrada não terminou. Tentem outra vez.'; render(); } },
   async logout() { if (sheet.open) sheet.close(); await session.logout(); },
 };
 // Toque: o botão encolhe, salta e larga um efeito da cor dele. A ação corre logo a seguir.
 const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
-const PUSH = '.btn,.chip,.ask,.kask,.seg button,.looks button,nav button,.ib,.tick';
+const PUSH = '.mark,.btn,.chip,.ask,.kask,.seg button,.looks button,nav button,.ib,.tick';
 const spring = 'cubic-bezier(.16,1,.3,1)';
 document.addEventListener('pointerdown', (e) => { const b = e.target.closest(PUSH); if (b && !b.disabled) b.classList.add('press'); });
 for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => document.querySelectorAll('.press').forEach((b) => b.classList.remove('press')));
@@ -607,6 +643,7 @@ async function start() {
       if (!m.tmdb && lm.tmdb) { await store.setMeta({ tmdb: lm.tmdb, omdb: lm.omdb || '' }); m = { ...m, tmdb: lm.tmdb, omdb: lm.omdb }; }
       if (!m.seeded && lm.seeded) { let o = {}; l.watch((x) => { o = x; }); await Promise.all(Object.values(o).map((s) => store.put(s))); await store.setMeta({ seeded: true }); m.seeded = true; }
     }
+    S.meta = m;
     if (DEMO) m.tmdb = 'demo', m.omdb = 'demo';
     if (!m.tmdb) { S.gate = 'chaves'; render(); return; }
     api.setKeys({ tmdb: m.tmdb, omdb: m.omdb });
@@ -615,7 +652,7 @@ async function start() {
       S.shows = o; first = false;
       if (!ready) return;
       const was = S.gate; S.gate = null;
-      render(!was); if (was || S.tab === 'hoje') loadInfo();
+      render(!was); if (was || S.tab === 'hoje') loadInfo(); if (was) maybeDed();
       toEnglish();
       if (sheet.open && S.cur) { const y = sheet.scrollTop; const t = $('#toast'); document.body.append(t); drawShow(S.cur); sheet.append(t); sheet.scrollTop = y; }
       if (!first && S.tab === 'deck' && !S.deck && !S.deckErr) loadDeck();
@@ -628,7 +665,7 @@ async function start() {
   }
 }
 (async () => {
-  render(); checkNew();
+  intro(); render(); checkNew();
   if (!firebaseConfig || DEMO) { store = localStore(DEMO ? 'demo:' : ''); return start(); }
   try {
     session = await cloudSession(firebaseConfig, (u) => { S.user = u; S.shows = {}; if (u) start(); else { S.gate = 'login'; render(); } });
