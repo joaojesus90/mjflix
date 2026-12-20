@@ -6,7 +6,7 @@ export const setKeys = (k) => { keys = { ...keys, ...k }; };
 export const hasOmdb = () => !!keys.omdb;
 
 const mem = new Map();
-const PFX = 'oqv:c6:';
+const PFX = 'oqv:c7:';
 try { Object.keys(localStorage).filter((x) => x.startsWith('oqv:c') && !x.startsWith(PFX)).forEach((x) => localStorage.removeItem(x)); } catch { /* ignora */ }
 function cacheGet(k) {
   if (mem.has(k)) { const c = mem.get(k); if (c.t > Date.now()) return c.v; }
@@ -69,7 +69,7 @@ export const trending = () => cached('tr', 12 * H, async () => many(await tmdb('
 export const discover = (p) => cached('d:' + JSON.stringify(p), 24 * H, async () => many(await tmdb('/discover/tv', { include_adult: 'false', ...p })));
 
 export const details = (id) => cached('i:' + id, 8 * H, async () => {
-  const d = await tmdb('/tv/' + id, { append_to_response: 'external_ids,watch/providers,translations,videos', include_video_language: 'en,pt,null' });
+  const d = await tmdb('/tv/' + id, { append_to_response: 'external_ids,watch/providers,translations,videos,reviews', include_video_language: 'en,pt,null' });
   // O trailer mais antigo é o da estreia: convence sem estragar temporadas seguintes.
   const vids = (d.videos?.results || []).filter((v) => v.site === 'YouTube' && /^[\w-]{6,20}$/.test(v.key)).sort((a, b) => String(a.published_at).localeCompare(String(b.published_at)));
   const vid = vids.find((v) => v.type === 'Trailer' && v.official) || vids.find((v) => v.type === 'Trailer') || vids.find((v) => v.type === 'Teaser');
@@ -87,6 +87,11 @@ export const details = (id) => cached('i:' + id, 8 * H, async () => {
     platforms: [...new Set([...(pt.flatrate || []), ...(pt.free || []), ...(pt.ads || [])].map((p) => p.provider_name))],
     buy: [...new Set([...(pt.buy || []), ...(pt.rent || [])].map((p) => p.provider_name))],
     trailer: vid ? vid.key : null,
+    // Opiniões de utilizadores do TMDB, só um excerto: o resto lê-se na origem.
+    reviews: (d.reviews?.results || []).filter((x) => x.content).slice(0, 3).map((x) => ({
+      who: x.author || 'Anónimo', score: x.author_details?.rating ?? null, id: /^[a-f0-9]{24}$/.test(x.id) ? x.id : null,
+      text: x.content.replace(/<[^>]+>|https?:\S+|[*_#>~`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240),
+    })),
     next: ep(d.next_episode_to_air), last,
   };
 });

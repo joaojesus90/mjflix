@@ -490,12 +490,20 @@ function drawShow(d) {
   <div class="seg" role="group" aria-label="Estado">${st.map(([k, t]) => `<button data-a="status" data-id="${d.id}" data-v="${k}" aria-pressed="${s?.status === k}">${t}</button>`).join('')}</div>
   ${s?.status === 'seen' && s.who && me() && s.who !== me() ? `<p class="vote">${s.rating ? `${icon(REACT[s.rating][0])}${esc(said(s, s.rating))}` : `O voto é d${art(s.who)}. A pergunta aparece na sessão d${US.find((u) => u[0] === s.who)[1] === 'a' ? 'ela' : 'ele'}.`}</p>` : s?.status === 'seen' || s?.status === 'watching' ? `<div class="acts three">${[3, 2, 1].map((r) => react(d.id, r, 'srate', s.rating === r, s.who)).join('')}</div>` : ''}
   ${d.overview ? `<p class="ov">${esc(d.overview)}</p>` : ''}
+  ${voices(d)}
   ${s?.status === 'seen' ? `<h2 class="lb">Quem viu</h2><div class="seg" role="group" aria-label="Quem viu">${[['', 'Os dois'], ...US.map(([n]) => [n, `Só ${n}`])].map(([k, t]) => `<button data-a="who" data-id="${d.id}" data-v="${k}" aria-pressed="${(s.who || '') === k}">${t}</button>`).join('')}</div>` : ''}
   ${progress(s, d)}
   <dl>${dd('Próximo episódio', ep)}${dd('Onde ver em Portugal', d.platforms.length ? esc(d.platforms.join(', ')) : 'Sem streaming conhecido' + (d.buy.length ? '. Comprar ou alugar: ' + esc(d.buy.slice(0, 3).join(', ')) : ''))}
   ${dd('Canal de origem', esc(a?.channel ? a.channel + (a.country ? ` (${a.country})` : '') : d.networks[0] || ''))}${dd('Dia habitual', a?.days?.length ? esc(a.days.map((x) => DAYS[x] || x).join(', ')) + (a.country ? ', no país de origem' : '') : '')}</dl>
   ${d.imdb && !DEMO ? `<a class="lnk" href="https://www.imdb.com/title/${encodeURIComponent(d.imdb)}/" target="_blank" rel="noopener">${icon('ext')}Abrir no IMDb</a>` : ''}
   ${!s || ['want', 'later', 'unsure'].includes(s.status) ? `<button class="lnk" data-a="nope" data-id="${d.id}">${icon('x')}Não é para nós</button>` : ''}${s ? `<button class="lnk" data-a="remove" data-id="${d.id}">${icon('trash')}Tirar da nossa lista</button>` : ''}</div>`;
+}
+// Os críticos não têm uma fonte gratuita: atalho para lá. O que há de graça são as opiniões do TMDB.
+function voices(d) {
+  const q = encodeURIComponent(d.title), l = d.reviews || [];
+  return `<h2 class="lb">O que dizem lá fora</h2>
+  <div class="acts out2"><a class="btn" href="https://www.rottentomatoes.com/search?search=${q}" target="_blank" rel="noopener">${icon('ext')}Rotten Tomatoes</a><a class="btn" href="https://www.metacritic.com/search/${q}/" target="_blank" rel="noopener">${icon('ext')}Metacritic</a></div>
+  ${l.length ? `<details class="rev"><summary>${l.length === 1 ? 'Ler 1 opinião do público' : `Ler ${l.length} opiniões do público`}<span class="dim">Em inglês, e pode ter spoilers</span></summary>${l.map((x) => `<blockquote lang="en"><p>${esc(x.text)}${x.text.length >= 240 ? '…' : ''}</p><footer>${esc(x.who)}${x.score ? `, ${x.score}/10` : ''}${x.id ? ` <a href="https://www.themoviedb.org/review/${x.id}" target="_blank" rel="noopener">no TMDB</a>` : ''}</footer></blockquote>`).join('')}</details>` : ''}`;
 }
 function progress(s, d) {
   const top = d.last?.s || d.seasons, opt = (n, sel, t) => `<option value="${n}" ${n === sel ? 'selected' : ''}>${t}</option>`;

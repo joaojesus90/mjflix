@@ -186,3 +186,7 @@ a.btn{color:inherit;text-decoration:none}.pitch{list-style:none;padding:0;margin
 .mk.both{color:var(--love);font-weight:650}.mk.both .i{fill:currentColor}.btn.pri.love .i{color:inherit}.me2{margin-top:12px}.hd~.mk{margin-top:14px}
 .mt h1{color:var(--love);font-size:2.25rem;margin-bottom:4px}.mt .kp{margin-top:10px}
 .woo .acts .btn{padding-inline:8px;gap:7px;white-space:nowrap;min-height:48px}
+
+/* o que dizem lá fora */
+.rev{margin-top:10px}.rev summary{min-height:48px;display:flex;flex-direction:column;justify-content:center;font-weight:600;cursor:pointer;list-style:none}.rev summary .dim{font-weight:400;font-size:.9375rem}.rev blockquote{margin:10px 0 16px}.rev footer{color:var(--dim);font-size:.9375rem;margin-top:4px}
+.out2 .btn{padding-inline:6px;gap:7px;font-size:.9375rem;white-space:nowrap}
