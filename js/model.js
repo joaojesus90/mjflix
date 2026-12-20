@@ -14,7 +14,9 @@ export const LENGTHS = { curto: { label: 'Até 35 min', min: 1, max: 35 }, medio
 
 // O que só um viu conta, mas com menos peso do que o gosto dos dois.
 const SOLO = 0.4;
-export const weight = (s) => base(s) * (s.who ? SOLO : 1);
+// Vista só em parte: conta, mas é um sinal médio.
+const PART = 0.6;
+export const weight = (s) => base(s) * (s.who ? SOLO : 1) * (s.part ? PART : 1);
 function base(s) {
   if (s.status === 'no') return -1;
   if (s.status === 'watching') return 2;
@@ -32,19 +34,36 @@ export function profile(shows) {
   return g;
 }
 const join = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' e ' + a.at(-1));
-export function reason(c) {
-  const src = c.src.sort((a, b) => b.v - a.v).slice(0, 2).map((x) => x.s);
-  if (src.length) {
-    const loved = src.filter((s) => s.rating === 3 && !s.who);
-    if (loved.length) return `Porque adoraram ${join(loved.map((s) => s.title))}.`;
-    const s = src.find((x) => !x.who) || src[0];
-    if (s.who) return `Porque ${US.find(([n]) => n === s.who)?.[1] || ''} ${s.who} ${s.rating === 3 ? 'adorou' : 'viu'} ${s.title}.`;
-    if (s.status === 'watching') return `Porque estão a ver ${s.title}.`;
-    if (s.status === 'want') return `Parecida com ${s.title}, que querem ver.`;
-    return `Porque viram ${join(src.filter((x) => x.status === 'seen' && !x.who).map((x) => x.title))}.`;
+// O motivo: a série que mais pesou na escolha, o que têm em comum, e um facto útil para decidir.
+// As frases variam de série para série, mas só dizem o que os dados confirmam.
+const vary = (id, a) => a[id % a.length];
+export function reason(c, d) {
+  const src = c.src.sort((a, b) => b.v - a.v).map((x) => x.s), us = src.filter((s) => !s.who), s = us[0] || src[0];
+  const f = d ? fact(d) : '';
+  if (!s) return (c.shared.length ? `Tem ${join(c.shared.map((x) => G[x]))}, que é muito a vossa praia.` : 'Anda toda a gente a ver esta semana.') + f;
+  const both = c.genres.filter((g) => G[g] && (s.genres || []).includes(g)).slice(0, 2).map((g) => G[g]);
+  const also = both.includes('reality') ? ', também reality' : both.length ? `, também com ${join(both)}` : '';
+  if (s.who) {
+    const n = `${(US.find(([x]) => x === s.who)?.[1] || 'a').toUpperCase()} ${s.who}`;
+    return (s.rating === 3 ? `${n} adorou ${s.title}. Esta pode conquistar os dois.` : `Na linha de ${s.title}, que ${n[0].toLowerCase() + n.slice(1)} viu.`) + f;
   }
-  if (c.shared.length) return `Tem ${join(c.shared.map((x) => G[x]))}, como outras de que gostam.`;
-  return 'Está em alta esta semana.';
+  const second = us.slice(1).find((x) => x.rating === 3);
+  if (s.rating === 3 && s.status === 'seen') {
+    return (second ? vary(c.id, [`Algures entre ${s.title} e ${second.title}.`, `Para quem adora ${s.title} e ${second.title}.`, `Fica bem ao lado de ${s.title} e ${second.title}.`])
+      : vary(c.id, [`Para matar saudades de ${s.title}${also}.`, `Se ${s.title} vos prendeu, comecem por aqui${also}.`, `Um bom próximo passo depois de ${s.title}${also}.`])) + f;
+  }
+  if (s.status === 'watching') return vary(c.id, [`Para os dias em que não há ${s.title}${also}.`, `Faz boa companhia a ${s.title}${also}.`]) + f;
+  if (s.status === 'want') return `Do género de ${s.title}, que já têm na lista${also}.` + f;
+  return vary(c.id, [`Na linha de ${s.title}${also}.`, `Parecida com ${s.title}, que já viram${also}.`]) + f;
+}
+function fact(d) {
+  const o = [], y = new Date().getFullYear(), min = (d.episodes || 0) * (d.runtime || 0), over = d.status === 'Ended' || d.status === 'Canceled';
+  if (over && min && min <= 600) o.push(`São só ${d.episodes} episódios e já terminou, dá para um fim de semana.`);
+  else if (over) o.push('Já terminou, podem ver tudo seguido.');
+  if (d.runtime && d.runtime <= 32) o.push(`Episódios de ${d.runtime} minutos, boa para uma noite curta.`);
+  if (d.year === y) o.push('Estreou este ano.');
+  if (d.rating?.imdb >= 8.4) o.push(`Tem ${d.rating.imdb.toLocaleString('pt-PT', { minimumFractionDigits: 1 })} no IMDb.`);
+  return o.length ? ' ' + vary(d.id, o) : '';
 }
 
 const iso = (d) => d.toISOString().slice(0, 10);
@@ -105,7 +124,7 @@ export async function pick(list, f, skip, n = 5) {
     let d; try { d = await api.full(c.id); } catch (e) { if (e instanceof api.KeyError) throw e; return false; }
     if (len && !(d.runtime >= len.min && d.runtime <= len.max)) return false;
     const o = c.src[0]?.s.id; if (o) used[o] = (used[o] || 0) + 1;
-    out.push({ ...c, ...d, why: reason(c) });
+    out.push({ ...c, ...d, why: reason(c, d) });
     return true;
   };
   const mixed = !f.kind && !f.mood;
