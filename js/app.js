@@ -78,6 +78,13 @@ function me() {
 // mas enquanto um está a responder não salta para o ecrã do outro.
 const myTurn = (s) => !me() || (s.who ? s.who === me() : !s.ask || s.ask === me() || Date.now() - s.at > 10 * 6e4);
 const voice = (who, r) => (who === me() ? { 3: 'Adorei', 2: 'Foi ok', 1: 'Não gostei' } : SOLO)[r];
+// Quem pediu cada série. Pedida pelos dois é um match.
+const wantsOf = (s) => s.wants || US.filter(([n]) => plain(s.by).split(/\s+/)[0] === plain(n)).map(([n]) => n);
+const isMatch = (s) => s?.status === 'want' && US.every(([n]) => wantsOf(s).includes(n));
+const echoes = () => (!me() ? [] : Object.values(S.shows).filter((s) => s.status === 'want' && wantsOf(s).length && !wantsOf(s).includes(me()) && !(s.pass || []).includes(me())).sort((a, b) => a.at - b.at));
+const wanted = () => by('want').sort((a, b) => isMatch(b) - isMatch(a));
+const wantTag = (s) => (isMatch(s) ? `<span class="mk both">${icon('heart')}Querem os dois</span>` : wantsOf(s).length || s.by ? `<span class="mk">Pedida por ${esc(wantsOf(s)[0] || s.by)}</span>` : '');
+const todo = () => pending().length + echoes().length;
 const pending = () => Object.values(S.shows).filter((s) => s.status === 'seen' && !s.rating && myTurn(s)).sort((a, b) => a.at - b.at);
 // "Não me lembro": volta a perguntar ao fim de uma semana, ou quando pedirem.
 const unsure = () => Object.values(S.shows).filter((s) => s.status === 'unsure').sort((a, b) => a.at - b.at);
@@ -126,7 +133,7 @@ const CAT = `<svg class="cat" viewBox="0 0 160 150" aria-hidden="true"><path cla
 const pool = () => { const w = by('want'); return w.length > 1 ? w : [...w, ...(S.sug || []).filter((x) => !S.shows[x.id])]; };
 let kT;
 function kiara(skip) {
-  const all = pool(), l = all.filter((x) => x.id !== skip), win = l[Math.floor(Math.random() * l.length)];
+  const all = pool(), one = all.filter((x) => x.id !== skip), l = one.flatMap((x) => (isMatch(x) ? [x, x, x] : [x])), win = l[Math.floor(Math.random() * l.length)];
   if (!win) return;
   openId = null; S.cur = null; clearTimeout(kT);
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -157,8 +164,8 @@ function vHoje() {
   const fresh = by('seen').map((s) => ({ s, n: newSeason(s) })).filter(({ s, n }) => n && n.soon && s.mute !== n.t);
   const days = {};
   rows.forEach((r) => { (days[+d0(r.d.ep.when)] ||= []).push(r); });
-  const p = pending().length, want = by('want');
-  return `<h1 class="vh">Hoje</h1>${n0 ? star(n0, !!first) : wait ? '<div class="sk star"></div>' : ''}${p ? `<button class="ask" data-a="tab" data-v="deck">${icon('deck')}<span><b>O que acharam de ${p} ${p === 1 ? 'série' : 'séries'}?</b> Um toque em cada uma, e as sugestões ficam mais certeiras.</span>${icon('next')}</button>` : ''}
+  const p = pending().length, want = wanted(), ec = p ? [] : echoes();
+  return `<h1 class="vh">Hoje</h1>${n0 ? star(n0, !!first) : wait ? '<div class="sk star"></div>' : ''}${p ? `<button class="ask" data-a="tab" data-v="deck">${icon('deck')}<span><b>O que acharam de ${p} ${p === 1 ? 'série' : 'séries'}?</b> Um toque em cada uma, e as sugestões ficam mais certeiras.</span>${icon('next')}</button>` : ''}${ec.length ? `<button class="ask" data-a="tab" data-v="deck">${icon('heart')}<span><b>${Art(wantsOf(ec[0])[0])} quer ver ${esc(ec[0].title)}</b>${ec.length > 1 ? `E mais ${ec.length - 1}. ` : ''}Se também quiseres, é um match.</span>${icon('next')}</button>` : ''}
   ${rows.length || !n0 ? '<h2 class="sec big">Esta semana</h2>' : ''}
   <div class="week">${Object.entries(days).map(([t, rs]) => `<section class="day"><h2>${dayName(+t)}</h2>${rs.map(({ s, d }) => `
     <button class="ep" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<span class="epx"><b class="ept">${esc(s.title)}</b>
@@ -168,7 +175,7 @@ function vHoje() {
   ${wait ? '<div class="sk ep"></div>' : !first ? `<p class="lead">${act.length ? 'Nada do que estão a ver tem episódio novo nos próximos 7 dias.' : 'Não estão a seguir nenhuma série. Boa altura para começar uma.'}</p>` : ''}
   ${late.length + rest.length ? `<section><h2 class="sec">Continuar a ver</h2><div class="goes">${[...late, ...rest].map(goRow).join('')}</div></section>` : ''}
   ${fresh.length ? `<section><h2 class="sec">Há temporada nova</h2><div class="goes">${fresh.map(newRow).join('')}</div></section>` : ''}
-  ${want.length ? `<section><h2 class="sec">À vossa espera</h2><div class="shelf">${want.slice(0, 5).map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s)}<b>${esc(s.title)}</b>${s.by ? `<span class="mk">Pedida por ${esc(s.by)}</span>` : ''}</button>`).join('')}</div></section>` : ''}
+  ${want.length ? `<section><h2 class="sec">À vossa espera</h2><div class="shelf">${want.slice(0, 5).map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s)}<b>${esc(s.title)}</b>${wantTag(s)}</button>`).join('')}</div></section>` : ''}
   ${pool().length > 1 ? `<button class="kask" data-a="kiara">${CAT}<span><b>Não se decidem?</b>A Kiara escolhe entre as que têm à espera.</span></button>` : ''}
   <button class="btn pri wide" data-a="tab" data-v="sug">${icon('spark')}Sugerir a próxima série</button>`;
 }
@@ -222,11 +229,12 @@ function sugCard(c) {
 }
 const react = (id, r, a, on, solo) => `<button class="btn re ${REACT[r][2]}" data-a="${a}" data-id="${id}" data-v="${r}" ${on !== undefined ? `aria-pressed="${on}"` : ''}>${icon(REACT[r][0])}<span>${solo ? voice(solo, r) : r === 2 && a === 'sugrate' ? 'Foi ok' : REACT[r][1]}</span></button>`;
 const solos = (id, a) => US.map(([n, g]) => `<button class="btn" data-a="${a}" data-id="${id}" data-v="${n}">Só ${g} ${n}</button>`).join('');
-function deckNow() { const h = S.hold && S.shows[S.hold]; if (h && h.status === 'seen' && !h.rating && myTurn(h)) return h; return pending().find((s) => !S.deckSkip.has(s.id)) || unsure().find((s) => !S.deckSkip.has(s.id) && (S.again || Date.now() - s.at > 7 * 864e5)) || (S.deck || []).find((s) => !S.shows[s.id] && !S.deckSkip.has(s.id)); }
+function deckNow() { const h = S.hold && S.shows[S.hold]; if (h && h.status === 'seen' && !h.rating && myTurn(h)) return h; return pending().find((s) => !S.deckSkip.has(s.id)) || echoes().find((s) => !S.deckSkip.has(s.id)) || unsure().find((s) => !S.deckSkip.has(s.id) && (S.again || Date.now() - s.at > 7 * 864e5)) || (S.deck || []).find((s) => !S.shows[s.id] && !S.deckSkip.has(s.id)); }
 // Deslizar: direita é sempre sim, esquerda é sempre não. "stay" fica na mesma série, com a pergunta seguinte.
 function choices(c) {
   const s = S.shows[c.id], t = c.title;
   if (S.step === 'solo' && !s?.who) return null;
+  if (s?.status === 'want') return { r: { t: 'Também quero', fn: () => A.echoNow(c.id, true) }, l: { t: 'Passo', fn: () => A.echoNow(c.id, false) } };
   const rate = (r) => ({ t: s.who ? voice(s.who, r) : REACT[r][1], fn: () => A.rateNow(c.id, r) });
   if (s?.status === 'seen') return { r: rate(3), l: rate(1) };
   if (S.step === 'unseen') return { r: { t: 'Quero ver', fn: () => A.markNow(c.id, 'want') }, l: { t: 'Agora não', fn: () => A.markNow(c.id, 'later') } };
@@ -248,24 +256,26 @@ function vDeck() {
   const c = deckNow(), mine = c && S.shows[c.id]?.status === 'seen' ? S.shows[c.id] : null, left = pending().length;
   if (S.deckErr && !c) return `<h1>Já viram esta?</h1>${errBox(S.deckErr, 'redeck')}`;
   if (!c) return `<h1>Já viram esta?</h1>${S.deck ? `<div class="empty"><h2>Por agora é tudo</h2><p>Já temos muito por onde escolher. Vejam o que sugerimos.</p><button class="btn pri" data-a="tab" data-v="sug">Ver sugestões</button>${unsure().length ? `<button class="btn wide" data-a="again">${icon('refresh')}Rever as ${unsure().length} de que não se lembravam</button>` : ''}</div>` : '<div class="sk big"></div>'}`;
+  const echo = S.shows[c.id]?.status === 'want' ? S.shows[c.id] : null;
   const am = api.img(c.poster, 'w185'), sides = choices(c);
-  return `${am ? `<div class="amb" aria-hidden="true"><img src="${am}" alt=""></div>` : ''}<div class="deck ${S.step === 'unseen' && !mine ? 'woo' : ''}"><h1>${mine?.who ? (mine.who === me() ? 'E tu, gostaste?' : `${Art(mine.who)} gostou?`) : S.step === 'solo' ? 'Quem viu?' : mine ? 'O que acharam?' : S.step === 'unseen' ? 'E se lhe derem uma hipótese?' : 'Já viram esta?'}</h1>
+  return `${am ? `<div class="amb" aria-hidden="true"><img src="${am}" alt=""></div>` : ''}<div class="deck ${echo || (S.step === 'unseen' && !mine) ? 'woo' : ''}"><h1>${echo ? `${Art(wantsOf(echo)[0])} quer ver. E tu?` : mine?.who ? (mine.who === me() ? 'E tu, gostaste?' : `${Art(mine.who)} gostou?`) : S.step === 'solo' ? 'Quem viu?' : mine ? 'O que acharam?' : S.step === 'unseen' ? 'E se lhe derem uma hipótese?' : 'Já viram esta?'}</h1>
   <div class="swp">${sides ? `<span class="sl" aria-hidden="true">${icon('back')}${sides.l.t}</span>` : ''}<button class="pb bigp" data-a="open" data-id="${c.id}" aria-label="Ver detalhes de ${esc(c.title)}">${poster(c, 'w500', 1)}${sides ? `<span class="stp no" aria-hidden="true">${sides.l.t}</span><span class="stp yes" aria-hidden="true">${sides.r.t}</span>` : ''}</button>${sides ? `<span class="sr" aria-hidden="true">${icon('fwd')}${sides.r.t}</span>` : ''}</div>
   <div class="dx"><p class="dt"><b>${esc(c.title)}</b>${c.year ? `<span class="dim"> ${c.year}</span>` : ''}</p>
-  <p class="syn" id="ov" data-id="${c.id}">${esc(S.ov[c.id] ?? '')}</p>${mine ? '' : S.step === 'unseen' ? `<div id="pitch" data-id="${c.id}">${vPitch(c)}</div>` : `<p class="hint2">${esc(c.src ? reason(c) : '')}</p>`}
-  ${S.step === 'solo' && !mine?.who ? `<div class="acts">${solos(c.id, 'dsolo')}</div><button class="lnk" data-a="step" data-v="base">${icon('back')}Voltar</button>`
+  <p class="syn" id="ov" data-id="${c.id}">${esc(S.ov[c.id] ?? '')}</p>${mine ? '' : echo || S.step === 'unseen' ? `<div id="pitch" data-id="${c.id}">${vPitch(c)}</div>` : `<p class="hint2">${esc(c.src ? reason(c) : '')}</p>`}
+  ${echo ? `<div class="acts"><button class="btn pri re love" data-a="echo" data-id="${c.id}" data-v="1">${icon('heart')}Também quero</button><button class="btn" data-a="echo" data-id="${c.id}">${icon('moon')}Passo</button></div><div class="foot"><button class="lnk" data-a="seenit" data-id="${c.id}">Já vimos esta</button></div>`
+    : S.step === 'solo' && !mine?.who ? `<div class="acts">${solos(c.id, 'dsolo')}</div><button class="lnk" data-a="step" data-v="base">${icon('back')}Voltar</button>`
     : S.step === 'unseen' && !mine ? `<div class="acts"><button class="btn pri" data-a="dmark" data-id="${c.id}" data-v="want">${icon('plus')}Quero ver</button><button class="btn" data-a="dmark" data-id="${c.id}" data-v="later">${icon('moon')}Agora não</button></div><div class="foot"><button class="lnk" data-a="step" data-v="base">Afinal já vimos</button><button class="lnk" data-a="dmark" data-id="${c.id}" data-v="no">Não é para nós</button></div>`
     : `<div class="acts">${[3, 2, 1].map((r) => react(c.id, r, 'rate', undefined, mine?.who)).join('')}${mine ? `<button class="btn re" data-a="skip" data-id="${c.id}">${icon('next')}<span>Decidir depois</span></button>` : `<button class="btn re" data-a="step" data-v="unseen">${icon('unseen')}<span>Não vimos</span></button>`}</div><div class="foot">${mine?.who ? '' : `<button class="lnk" data-a="step" data-v="solo">Só um de nós viu</button>`}${mine ? '' : `<button class="lnk" data-a="forgot" data-id="${c.id}">Não me lembro</button>`}${mine ? `<span class="dim">${left === 1 ? 'É a última' : `Faltam ${left}`}</span>` : ''}</div>`}</div></div>`;
 }
 function vLista() {
   const seg = [['watching', 'A ver'], ['want', 'Para ver'], ['seen', 'Vistas']];
-  const l = S.list === 'seen' ? by('seen').sort((a, b) => (b.rating || 0) - (a.rating || 0)) : by(S.list);
+  const l = S.list === 'seen' ? by('seen').sort((a, b) => (b.rating || 0) - (a.rating || 0)) : S.list === 'want' ? wanted() : by(S.list);
   const empty = { watching: ['Não estão a ver nada', 'Quando começarem uma série, marquem "A ver" e os episódios aparecem em Hoje.'], want: ['Lista por estrear', 'Toquem em "Quero ver" numa sugestão. Há 10 lugares, para a lista não crescer sem fim.'], seen: ['Ainda sem vistas', 'Respondam em "Já viram?" e as vossas séries aparecem aqui.'] }[S.list];
   return `<h1>A nossa lista</h1>
   <label class="find">${icon('search')}<input id="q" type="search" placeholder="Procurar uma série para juntar" value="${esc(S.q)}" autocomplete="off" enterkeyhint="search" aria-label="Procurar uma série para juntar"></label>
   <div id="found">${vFound()}</div>
   <div id="mine" ${S.q.trim().length > 1 ? 'hidden' : ''}><div class="seg" role="group" aria-label="Lista">${seg.map(([k, t]) => `<button data-a="list" data-v="${k}" aria-pressed="${S.list === k}">${t} <span>${by(k).length}</span></button>`).join('')}</div>
-  ${l.length ? `<div class="grid">${l.map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<b>${esc(s.title)}</b>${s.rating ? `<span class="mk ${REACT[s.rating][2]}">${icon(REACT[s.rating][0])}${esc(said(s, s.rating))}</span>` : s.status === 'seen' ? `<span class="mk">${s.who ? `Só ${esc(art(s.who))}, por avaliar` : 'Por avaliar'}</span>` : ''}${s.status === 'seen' && newSeason(s) ? `<span class="mk new">T${newSeason(s).t} ${newSeason(s).out ? 'já saiu' : 'a ' + shortDay(newSeason(s).when)}</span>` : ''}</button>`).join('')}</div>` : `<div class="empty"><h2>${empty[0]}</h2><p>${empty[1]}</p></div>`}</div>`;
+  ${l.length ? `<div class="grid">${l.map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<b>${esc(s.title)}</b>${s.rating ? `<span class="mk ${REACT[s.rating][2]}">${icon(REACT[s.rating][0])}${esc(said(s, s.rating))}</span>` : s.status === 'seen' ? `<span class="mk">${s.who ? `Só ${esc(art(s.who))}, por avaliar` : 'Por avaliar'}</span>` : s.status === 'want' ? wantTag(s) : ''}${s.status === 'seen' && newSeason(s) ? `<span class="mk new">T${newSeason(s).t} ${newSeason(s).out ? 'já saiu' : 'a ' + shortDay(newSeason(s).when)}</span>` : ''}</button>`).join('')}</div>` : `<div class="empty"><h2>${empty[0]}</h2><p>${empty[1]}</p></div>`}</div>`;
 }
 function vFound() {
   if (S.q.trim().length < 2) return '';
@@ -295,12 +305,12 @@ function render(keep) {
   const act = document.activeElement, foc = act?.id === 'q', key = app.contains(act) && act.dataset?.a ? ['a', 'id', 'v', 'g'].filter((k) => act.dataset[k]).map((k) => `[data-${k}="${act.dataset[k]}"]`).join('') : null;
   const html = `<header><button class="mark" data-a="tab" data-v="hoje" aria-label="MJflix, ir para Hoje">${WORD}</button><button class="ib" data-a="settings" aria-label="Definições">${icon('gear')}</button></header>
   ${DEMO ? '<p class="demo">Exemplo com dados ilustrativos</p>' : ''}<main class="v-${S.tab}">${TABS.find((t) => t[0] === S.tab)[3]()}</main>
-  <nav aria-label="Principal">${TABS.map(([k, i, t]) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(i)}<span>${t}</span>${k === 'deck' && pending().length ? `<em aria-label="${pending().length} por avaliar">${pending().length}</em>` : ''}</button>`).join('')}</nav>`;
+  <nav aria-label="Principal">${TABS.map(([k, i, t]) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(i)}<span>${t}</span>${k === 'deck' && todo() ? `<em aria-label="${todo()} por responder">${todo()}</em>` : ''}</button>`).join('')}</nav>`;
   // Se nada mudou no ecrã, não o redesenha.
   if (keep && html === S.html) return;
   app.innerHTML = S.html = html;
   if (key && keep) app.querySelector(key)?.focus({ preventScroll: true });
-  if (S.tab === 'deck') { loadOv(); const c = deckNow(); if (c && S.step === 'unseen') loadPitch(c); }
+  if (S.tab === 'deck') { loadOv(); const c = deckNow(); if (c && (S.step === 'unseen' || S.shows[c.id]?.status === 'want')) loadPitch(c); }
   scrollTo(0, keep ? y : 0);
   if (keep && car && $('.car')) $('.car').scrollLeft = car;
   if (keep && chips && $('.chips')) $('.chips').scrollLeft = chips;
@@ -441,7 +451,7 @@ function save(id, patch, text) {
     s.prog = old?.status === 'want' ? { s: 1, n: 0 } : old?.upTo ? { s: old.upTo, n: 999 } : null;
     delete S.info[id]; setTimeout(loadInfo, 400);
   }
-  if (patch.status === 'want' && old?.status !== 'want') s.by = me() || S.user?.displayName?.split(' ')[0] || null;
+  if (patch.status === 'want' && old?.status !== 'want') { s.by = me() || S.user?.displayName?.split(' ')[0] || null; s.wants = me() ? [me()] : []; s.pass = []; s.metBy = []; }
   if (patch.status && old?.status !== patch.status) s.at = Date.now();
   S.ranked = null;
   Promise.resolve(store.put(s)).catch(() => toast('Não ficou guardado. Tentem outra vez.'));
@@ -450,7 +460,7 @@ function save(id, patch, text) {
   let out = null;
   if (patch.status === 'want' && old?.status !== 'want') {
     const w = by('want').filter((x) => x.id !== id);
-    if (w.length >= WANT_MAX) { out = w.at(-1); Promise.resolve(store.put({ ...out, status: 'later', at: Date.now() })).catch(() => {}); text = `${k.title} entrou, ${out.title} deu o lugar`; }
+    if (w.length >= WANT_MAX) { out = w.filter((x) => !isMatch(x)).at(-1) || w.at(-1); Promise.resolve(store.put({ ...out, status: 'later', at: Date.now() })).catch(() => {}); text = `${k.title} entrou, ${out.title} deu o lugar`; }
   }
   if (text) toast(text, () => { if (out) Promise.resolve(store.put(out)).catch(() => {}); Promise.resolve(old ? store.put(old) : store.del(id)).catch(() => {}); S.deckSkip.delete(id); S.ranked = null; if (gone?.item.id === id) setTimeout(backSug, 60); });
 }
@@ -476,6 +486,7 @@ function drawShow(d) {
   <div class="hero ${u ? '' : 'nob h' + hue(d.title)}">${u ? `<img src="${u}" alt="">` : ''}</div>
   <div class="sb"><div class="hd">${poster(d, 'w342', 1)}<div><h1>${esc(d.title)}</h1><p class="meta">${[d.year, d.seasons && `${d.seasons} ${d.seasons === 1 ? 'temporada' : 'temporadas'}`, d.runtime && d.runtime + ' min', d.genres.map((g) => G[g]).filter(Boolean).slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</p>
   ${!s || ['want', 'later', 'unsure'].includes(s.status) ? fit(oddsOf(d)) : ''}<p class="rts">${score(d.rating, d)}${trailer(d, 'tl')}</p></div></div>
+  ${s?.status === 'want' ? wantTag(s) : ''}${s?.status === 'want' && me() && !wantsOf(s).includes(me()) ? `<button class="btn pri me2" data-a="status" data-id="${d.id}" data-v="want">${icon('heart')}Também quero</button>` : ''}
   <div class="seg" role="group" aria-label="Estado">${st.map(([k, t]) => `<button data-a="status" data-id="${d.id}" data-v="${k}" aria-pressed="${s?.status === k}">${t}</button>`).join('')}</div>
   ${s?.status === 'seen' && s.who && me() && s.who !== me() ? `<p class="vote">${s.rating ? `${icon(REACT[s.rating][0])}${esc(said(s, s.rating))}` : `O voto é d${art(s.who)}. A pergunta aparece na sessão d${US.find((u) => u[0] === s.who)[1] === 'a' ? 'ela' : 'ele'}.`}</p>` : s?.status === 'seen' || s?.status === 'watching' ? `<div class="acts three">${[3, 2, 1].map((r) => react(d.id, r, 'srate', s.rating === r, s.who)).join('')}</div>` : ''}
   ${d.overview ? `<p class="ov">${esc(d.overview)}</p>` : ''}
@@ -510,6 +521,20 @@ async function proposed() {
   toast('Ponto de partida guardado. Daqui para a frente aprende convosco');
 }
 window.addEventListener('hashchange', proposed);
+function match(s) {
+  openId = null; S.cur = null; clearTimeout(kT);
+  sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="kd won mt"><h1>É um match!</h1><p>Querem os dois ver esta.</p>
+  <div class="kp">${CAT}${poster(s, 'w500', 1)}</div><p class="dt"><b>${esc(s.title)}</b></p><div class="acts"><button class="btn pri" data-a="kgo" data-id="${s.id}">${icon('play')}Vamos ver</button><button class="btn" data-a="close">Fica para depois</button></div></div>`;
+  if (!sheet.open) sheet.showModal();
+}
+// Quem pediu primeiro sabe do match ao abrir Hoje, uma só vez.
+function tellMatch() {
+  if (!me() || S.gate || S.tab !== 'hoje' || sheet.open) return;
+  const s = Object.values(S.shows).find((x) => isMatch(x) && x.metBy?.length && !x.metBy.includes(me()));
+  if (!s) return;
+  Promise.resolve(store.put({ ...s, metBy: [...s.metBy, me()] })).catch(() => {});
+  match(s);
+}
 const asked = (id, who) => (!me() ? `${known(id).title}: só ${art(who)} viu` : who === me() ? `${known(id).title}: só tu viste. Dá o teu voto em "Já viram?"` : `${known(id).title}: perguntamos à sessão d${art(who)}`);
 const whoBtns = () => `<div class="acts">${US.map(([n]) => `<button class="btn" data-a="iam" data-v="${n}" aria-pressed="${me() === n}">${n}</button>`).join('')}</div>`;
 // Só aparece se o nome da conta Google não disser quem é.
@@ -547,7 +572,7 @@ function leave(sel, fn) {
   el.classList.add('out'); setTimeout(fn, 190);
 }
 const A = {
-  tab(b) { S.tab = b.dataset.v; S.step = 'base'; render(); if (S.tab === 'sug' && !S.sug) loadSug(); if (S.tab === 'deck' && !S.deck) loadDeck(); if (S.tab === 'hoje') loadInfo(); },
+  tab(b) { S.tab = b.dataset.v; S.step = 'base'; render(); if (S.tab === 'sug' && !S.sug) loadSug(); if (S.tab === 'deck' && !S.deck) loadDeck(); if (S.tab === 'hoje') { loadInfo(); tellMatch(); } },
   filter(b) { const { g, v } = b.dataset; S.f = { ...S.f, [g]: S.f[g] === v ? undefined : v }; S.seen.clear(); loadSug(true); },
   resetf() { S.f = {}; S.seen.clear(); loadSug(true); },
   more() { (S.sug || []).forEach((x) => { if (!S.meta.sig?.[x.id]?.o && !S.meta.sig?.[x.id]?.t) note(x, 'i'); }); loadSug(); }, resug() { loadSug(true); }, redeck() { loadDeck(); },
@@ -579,7 +604,17 @@ const A = {
   markNow(id, v) { S.step = 'base'; save(id, { status: v, rating: null }, `${known(id).title} ${TXT[v]}`); },
   skip(b) { S.hold = null; S.deckSkip.add(+b.dataset.id); render(true); },
   open(b) { openShow(+b.dataset.id); },
-  status(b) { const id = +b.dataset.id; save(id, { status: b.dataset.v }, `${S.cur.title} ${TXT[b.dataset.v]}`); },
+  echo(b) { leave('.bigp', () => A.echoNow(+b.dataset.id, !!b.dataset.v)); },
+  echoNow(id, yes) {
+    const s = S.shows[id], n = me();
+    if (!s || !n) return;
+    if (!yes) return save(id, { wants: wantsOf(s), pass: [...(s.pass || []), n] }, `${s.title}: fica só pedida por ${wantsOf(s)[0]}`);
+    const wants = [...new Set([...wantsOf(s), n])], hit = wants.length >= US.length;
+    save(id, { wants, pass: (s.pass || []).filter((x) => x !== n), ...(hit ? { metBy: [n] } : {}) }, hit ? '' : `${s.title}: pedida por ${n}`);
+    if (hit) match({ ...s, wants });
+  },
+  seenit(b) { const id = +b.dataset.id; S.hold = id; S.step = 'base'; save(id, { status: 'seen', rating: null }); },
+  status(b) { const id = +b.dataset.id; if (b.dataset.v === 'want' && S.shows[id]?.status === 'want') { if (me() && !wantsOf(S.shows[id]).includes(me())) A.echoNow(id, true); return; } save(id, { status: b.dataset.v }, `${S.cur.title} ${TXT[b.dataset.v]}`); },
   srate(b) { const id = +b.dataset.id, r = +b.dataset.v; save(id, { rating: S.shows[id]?.rating === r ? null : r }); },
   remove(b) { const id = +b.dataset.id, old = S.shows[id]; Promise.resolve(store.del(id)).catch(() => {}); S.ranked = null; toast(`${old.title} saiu da lista`, () => store.put(old)); },
   undo() { undo?.(); undo = null; $('#toast').classList.remove('on'); },
@@ -754,7 +789,7 @@ async function start() {
       S.shows = o; first = false;
       if (!ready) return;
       const was = S.gate; S.gate = null;
-      render(!was); if (was || S.tab === 'hoje') loadInfo(); if (was) { proposed(); askMe(); }
+      render(!was); if (was || S.tab === 'hoje') loadInfo(); if (was) { proposed(); askMe(); } tellMatch();
       toEnglish();
       if (sheet.open && S.cur) { const y = sheet.scrollTop; const t = $('#toast'); document.body.append(t); drawShow(S.cur); sheet.append(t); sheet.scrollTop = y; }
       if (!first && S.tab === 'deck' && !S.deck && !S.deckErr) loadDeck();

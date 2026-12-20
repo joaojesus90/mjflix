@@ -181,3 +181,8 @@ a.btn{color:inherit;text-decoration:none}.pitch{list-style:none;padding:0;margin
 @media(min-width:700px) and (orientation:portrait){.deck{min-height:calc(100dvh - 210px);align-content:center;padding:0}}
 @media(max-width:699px){.card .poster{height:clamp(240px,calc(100dvh - 508px),400px)}.card .why{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}}
 .vote{display:flex;align-items:center;gap:8px;min-height:48px;color:var(--dim)}.fold .btn[aria-pressed=true],#sheet .btn[data-a=iam][aria-pressed=true]{background:var(--tx);color:var(--bg)}
+
+/* match */
+.mk.both{color:var(--love);font-weight:650}.mk.both .i{fill:currentColor}.btn.pri.love .i{color:inherit}.me2{margin-top:12px}.hd~.mk{margin-top:14px}
+.mt h1{color:var(--love);font-size:2.25rem;margin-bottom:4px}.mt .kp{margin-top:10px}
+.woo .acts .btn{padding-inline:8px;gap:7px;white-space:nowrap;min-height:48px}

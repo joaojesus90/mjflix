@@ -23,7 +23,7 @@ function base(s) {
   if (s.status === 'unsure' || s.status === 'later') return 0;
   if (s.status === 'no') return -1;
   if (s.status === 'watching') return 2;
-  if (s.status === 'want') return 1.2;
+  if (s.status === 'want') return s.wants?.length > 1 ? 2 : 1.2;
   return { 3: 3, 2: 1, 1: -3 }[s.rating] ?? 0.8;
 }
 export function profile(shows) {

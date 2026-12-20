@@ -24,7 +24,11 @@ function outcome(s, now) {
     if (s.rating) [y, w] = { 3: [1, 1.6], 2: [0.6, 1], 1: [0, 1.6] }[s.rating];
     else if (s.progAt && now - s.progAt > 45 * DAY) [y, w] = [0.3, 0.8]; // ficou a meio
     else [y, w] = [0.95, Math.min(1.4, 0.8 + 0.1 * (s.eps || 0))]; // quantos mais episódios seguidos, mais certo
-  } else if (s.status === 'want') [y, w] = now - s.at > 60 * DAY ? [0.5, 0.3] : [0.8, 0.5];
+  } else if (s.status === 'want') {
+    // Pedida pelos dois pesa quase como uma série que já adoraram. Se o outro passou, pesa pouco.
+    const both = s.wants?.length > 1;
+    [y, w] = now - s.at > 60 * DAY ? [0.5, 0.3] : both ? [0.93, 1] : s.pass?.length ? [0.5, 0.4] : [0.8, 0.5];
+  }
   else if (s.status === 'later') [y, w] = [0.35, 0.4];
   else if (s.status === 'no') [y, w] = [0, 0.9];
   else return null;
