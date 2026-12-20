@@ -492,7 +492,7 @@ function drawShow(d) {
   ${d.overview ? `<p class="ov">${esc(d.overview)}</p>` : ''}
   ${voices(d)}
   ${s?.status === 'seen' ? `<h2 class="lb">Quem viu</h2><div class="seg" role="group" aria-label="Quem viu">${[['', 'Os dois'], ...US.map(([n]) => [n, `Só ${n}`])].map(([k, t]) => `<button data-a="who" data-id="${d.id}" data-v="${k}" aria-pressed="${(s.who || '') === k}">${t}</button>`).join('')}</div>` : ''}
-  ${progress(s, d)}
+  ${seenNext(s, d)}${progress(s, d)}
   <dl>${dd('Próximo episódio', ep)}${dd('Onde ver em Portugal', d.platforms.length ? esc(d.platforms.join(', ')) : 'Sem streaming conhecido' + (d.buy.length ? '. Comprar ou alugar: ' + esc(d.buy.slice(0, 3).join(', ')) : ''))}
   ${dd('Canal de origem', esc(a?.channel ? a.channel + (a.country ? ` (${a.country})` : '') : d.networks[0] || ''))}${dd('Dia habitual', a?.days?.length ? esc(a.days.map((x) => DAYS[x] || x).join(', ')) + (a.country ? ', no país de origem' : '') : '')}</dl>
   ${d.imdb && !DEMO ? `<a class="lnk" href="https://www.imdb.com/title/${encodeURIComponent(d.imdb)}/" target="_blank" rel="noopener">${icon('ext')}Abrir no IMDb</a>` : ''}
@@ -516,6 +516,23 @@ function progress(s, d) {
   <label class="sel"><span class="vh">Episódio</span><select data-c="pn" data-id="${d.id}" ${p.s ? '' : 'disabled'}>${opt(0, p.n, 'Nenhum')}${list(max).map((x) => opt(x, Math.min(p.n, max), `Episódio ${x}`)).join('')}</select></label></div>
   <p class="dim">${!s.prog ? 'Digam onde vão, e a app conta o que falta.' : n ? (n === 1 ? 'Falta 1 episódio.' : `Faltam ${n} episódios.`) : 'Estão em dia.'}</p>${!s.prog || n ? `<button class="btn" data-a="caught" data-id="${d.id}">${icon('check')}Já vimos tudo o que saiu</button>` : ''}`;
 }
+// O próximo episódio, pronto a marcar, logo no topo da ficha (é aqui que o widget do iPhone vem dar).
+function seenNext(s, d) {
+  if (s?.status !== 'watching' || !s.prog) return '';
+  const f = behind(s, d) && following(s.prog, d);
+  return f ? `<button class="btn pri wide" data-a="plus" data-id="${d.id}">${icon('check')}Visto: ${epCode(f)}</button>` : '';
+}
+// #ver=nome-da-serie abre essa série. O widget do iPhone usa este endereço.
+const slugOf = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+function deep() {
+  const m = /^#ver=([a-z0-9-]+)$/.exec(location.hash);
+  if (!m || S.gate) return;
+  const hit = Object.values(S.shows).filter((x) => slugOf(x.title || '') === m[1]).sort((a, b) => (b.status === 'watching') - (a.status === 'watching'))[0];
+  if (!hit) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  openShow(+hit.id);
+}
+window.addEventListener('hashchange', deep);
 // Um endereço com #gosto=tema,tema guarda o ponto de partida, sem mais perguntas.
 async function proposed() {
   const m = /^#gosto=([a-z,]+)$/.exec(location.hash);
@@ -797,7 +814,7 @@ async function start() {
       S.shows = o; first = false;
       if (!ready) return;
       const was = S.gate; S.gate = null;
-      render(!was); if (was || S.tab === 'hoje') loadInfo(); if (was) { proposed(); askMe(); } tellMatch();
+      render(!was); if (was || S.tab === 'hoje') loadInfo(); if (was) { proposed(); deep(); askMe(); } tellMatch();
       toEnglish();
       if (sheet.open && S.cur) { const y = sheet.scrollTop; const t = $('#toast'); document.body.append(t); drawShow(S.cur); sheet.append(t); sheet.scrollTop = y; }
       if (!first && S.tab === 'deck' && !S.deck && !S.deckErr) loadDeck();
