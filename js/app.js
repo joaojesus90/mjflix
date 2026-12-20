@@ -192,8 +192,8 @@ function vSug() {
   return `<h1>O que vemos a seguir?</h1>
   <div class="chips" role="group" aria-label="Filtros">${chip('kind', 'ficcao', 'Ficção')}${chip('kind', 'reality', 'Reality e concursos')}<i></i>${Object.entries(MOODS).map(([k, m]) => chip('mood', k, m.label)).join('')}<i></i>${Object.entries(LENGTHS).map(([k, m]) => chip('length', k, m.label)).join('')}</div>
   ${S.sugErr ? errBox(S.sugErr, 'resug') : !S.sug ? '<div class="car" aria-busy="true" aria-label="A escolher sugestões"><div class="sk card"></div><div class="sk card"></div></div>'
-    : !S.sug.length ? `<div class="empty"><h2>Já não há mais com estes filtros</h2><p>Tirem um filtro, ou voltem a ver as que já passaram.</p><button class="btn pri" data-a="resetf">Limpar filtros</button></div>`
-    : `<div class="car">${S.sug.map(sugCard).join('')}</div><button class="btn wide" data-a="more">${icon('refresh')}Mostrar outras 5</button>`}`;
+    : !S.sug.length && S.dry ? `<div class="empty"><h2>Já não há mais com estes filtros</h2><p>Tirem um filtro, ou voltem a ver as que já passaram.</p><button class="btn pri" data-a="resetf">Limpar filtros</button></div>`
+    : `<div class="car">${S.sug.map(sugCard).join('')}${S.sug.length < 5 && !S.dry ? '<div class="sk card"></div>' : ''}</div><button class="btn wide" data-a="more">${icon('refresh')}Trocar ${S.sug.length === 5 ? 'as 5' : 'todas'}</button>`}`;
 }
 function sugCard(c) {
   const st = active()[c.id];
@@ -336,16 +336,61 @@ async function loadAll() {
 }
 async function loadSug(fresh) {
   const me = ++busy;
-  S.sug = null; S.sugErr = null; S.asking = null;
+  S.sug = null; S.sugErr = null; S.asking = null; S.dry = false; gone = null;
   if (fresh) S.ranked = null;
   if (S.tab === 'sug') render(true);
   try {
     S.ranked ||= await rank(active(), S.f, think());
     const r = await pick(S.ranked, S.f, new Set([...S.seen, ...Object.keys(active()).map(Number)]), S.brain);
     if (me !== busy) return;
-    S.sug = r; r.forEach((x) => S.seen.add(x.id));
+    S.sug = r; S.dry = r.length < 5; r.forEach((x) => S.seen.add(x.id));
   } catch (e) { if (me !== busy) return; S.sugErr = e; }
   if (S.tab === 'sug') render(true);
+}
+// Ao responderem a uma sugestão, ela sai e entra outra no fim: ficam sempre cinco.
+let gone = null, filling = false;
+function leaveSug(id) {
+  setTimeout(() => {
+    const i = S.sug?.findIndex((x) => x.id === id) ?? -1;
+    if (i < 0 || !active()[id]) return;
+    const cut = () => {
+      const k = S.sug?.findIndex((x) => x.id === id) ?? -1;
+      if (k < 0 || !active()[id]) return;
+      gone = { item: S.sug[k], k };
+      S.sug = S.sug.filter((x) => x.id !== id);
+      if (S.tab === 'sug') render(true);
+      refill();
+    };
+    const el = S.tab === 'sug' && !sheet.open && $(`[data-card="${id}"]`);
+    if (!el || calm()) return cut();
+    const w = el.offsetWidth;
+    el.animate([{ opacity: 1, width: w + 'px', marginRight: 0 }, { opacity: 0, width: w + 'px', marginRight: 0, transform: 'translateY(-18px)', offset: 0.45 }, { opacity: 0, width: 0, marginRight: '-14px', transform: 'translateY(-18px)' }], { duration: 420, easing: spring, fill: 'forwards' });
+    el.style.overflow = 'hidden'; setTimeout(cut, 410);
+  }, 750);
+}
+function backSug() {
+  const g = gone; gone = null;
+  if (!g || !S.sug || S.sug.some((x) => x.id === g.item.id)) return;
+  const l = [...S.sug]; l.splice(g.k, 0, g.item);
+  l.splice(5).forEach((x) => S.seen.delete(x.id));
+  S.sug = l;
+  if (S.tab === 'sug') render(true);
+}
+async function refill() {
+  if (filling) return;
+  filling = true;
+  const me = busy;
+  try {
+    while (S.sug && S.sug.length < 5 && me === busy) {
+      S.ranked ||= await rank(active(), S.f, think());
+      const r = await pick(S.ranked, S.f, new Set([...S.seen, ...Object.keys(active()).map(Number)]), S.brain, 1, S.sug);
+      if (me !== busy || !r.length) break;
+      if (S.sug.length >= 5) break;
+      S.sug = [...S.sug, ...r]; r.forEach((x) => S.seen.add(x.id));
+      if (S.tab === 'sug') render(true);
+    }
+    if (me === busy) S.dry = S.sug?.length < 5;
+  } catch { S.dry = true; } finally { filling = false; if (S.tab === 'sug' && me === busy) render(true); }
 }
 async function loadDeck() {
   S.deckErr = null;
@@ -383,13 +428,14 @@ function save(id, patch, text) {
   if (patch.status && old?.status !== patch.status) s.at = Date.now();
   S.ranked = null;
   Promise.resolve(store.put(s)).catch(() => toast('Não ficou guardado. Tentem outra vez.'));
+  if (patch.status && S.sug?.some((x) => x.id === id)) leaveSug(id);
   // A lista "Para ver" tem lugares contados: ao entrar mais uma, a mais antiga dá o lugar.
   let out = null;
   if (patch.status === 'want' && old?.status !== 'want') {
     const w = by('want').filter((x) => x.id !== id);
     if (w.length >= WANT_MAX) { out = w.at(-1); Promise.resolve(store.put({ ...out, status: 'later', at: Date.now() })).catch(() => {}); text = `${k.title} entrou, ${out.title} deu o lugar`; }
   }
-  if (text) toast(text, () => { if (out) Promise.resolve(store.put(out)).catch(() => {}); Promise.resolve(old ? store.put(old) : store.del(id)).catch(() => {}); S.deckSkip.delete(id); S.ranked = null; });
+  if (text) toast(text, () => { if (out) Promise.resolve(store.put(out)).catch(() => {}); Promise.resolve(old ? store.put(old) : store.del(id)).catch(() => {}); S.deckSkip.delete(id); S.ranked = null; if (gone?.item.id === id) setTimeout(backSug, 60); });
 }
 const TXT = { later: 'fica para outra altura', want: 'ficou na lista para ver', no: 'não volta a aparecer', watching: 'está em "A ver"', seen: 'está nas vistas' };
 

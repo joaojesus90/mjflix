@@ -138,8 +138,10 @@ export async function rank(map, f = {}, brain) {
   return list.sort((a, b) => b.score - a.score);
 }
 // Cinco de cada vez, variadas: não repete a mesma origem e, sem filtro, junta ficção e reality.
-export async function pick(list, f, skip, brain, n = 5) {
-  const len = LENGTHS[f.length], out = [], used = {};
+export async function pick(list, f, skip, brain, n = 5, have = []) {
+  // have: as que já estão no ecrã, para a variedade contar com elas.
+  const len = LENGTHS[f.length], out = [], used = {}, all = () => [...have, ...out], total = n + have.length;
+  have.forEach((c) => { const o = c.src?.[0]?.s.id; if (o) used[o] = (used[o] || 0) + 1; });
   const rest = list.filter((c) => !skip.has(c.id));
   // Uma das cinco vem de fora do círculo habitual: a melhor que só lá chega pelo tema.
   if (!f.kind && !f.mood) {
@@ -156,13 +158,13 @@ export async function pick(list, f, skip, brain, n = 5) {
   };
   const mixed = !f.kind && !f.mood;
   // Um tema não ocupa mais de duas das cinco, para as sugestões não ficarem todas iguais.
-  const perTheme = (c) => mixed && c.th?.[0] && out.filter((x) => x.th?.[0] === c.th[0]).length >= 2;
+  const perTheme = (c) => mixed && c.th?.[0] && all().filter((x) => x.th?.[0] === c.th[0]).length >= 2;
   let tries = 0;
   for (const c of rest) {
     if (out.length >= n || tries > 40) break;
     const o = c.src[0]?.s.id, r = isReality(c);
     if ((o && (used[o] || 0) >= 2) || perTheme(c)) continue;
-    if (mixed && (r ? out.filter(isReality).length >= 2 : out.filter((x) => !isReality(x)).length >= n - 1 && rest.some((x) => isReality(x)))) continue;
+    if (mixed && (r ? all().filter(isReality).length >= 2 : all().filter((x) => !isReality(x)).length >= total - 1 && rest.some((x) => isReality(x)))) continue;
     tries++; await take(c);
   }
   for (const c of rest) { if (out.length >= n || tries > 50) break; if (!out.some((x) => x.id === c.id)) { tries++; await take(c); } }
