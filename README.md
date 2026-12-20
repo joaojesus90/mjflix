@@ -1,4 +1,4 @@
-# O Que Vemos?
+# MJflix
 
 A nossa lista de séries partilhada: o que estamos a ver, quando saem os episódios e o que ver a seguir.
 
@@ -22,3 +22,7 @@ As chaves do TMDB e do OMDb nunca vão para este repositório: ficam no Firestor
 ## Créditos
 
 Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Disponibilidade: JustWatch. Dias e horas: TVmaze (CC BY-SA). Notas: OMDb. Ícones: Lucide (ISC). Tipo de letra: Schibsted Grotesk (OFL).
+
+## Publicar
+
+Antes de cada envio, correr `python3 tools/stamp.py`: marca a versão e obriga os browsers a buscar os ficheiros novos.

@@ -9,6 +9,8 @@ import { install } from './demo.js';
 const DEMO = window.OQV_DEMO || new URLSearchParams(location.search).has('demo');
 if (DEMO) install();
 const $ = (s) => document.querySelector(s);
+const VERSION = document.querySelector('meta[name=version]')?.content || '';
+const vText = (v) => { const d = new Date(v); return isNaN(d) ? 'desconhecida' : d.toLocaleString('pt-PT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }); };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const app = $('#app'), sheet = $('#sheet');
 const S = {
@@ -46,6 +48,26 @@ const pending = () => Object.values(S.shows).filter((s) => s.status === 'seen' &
 const by = (st) => Object.values(S.shows).filter((s) => s.status === st).sort((a, b) => b.at - a.at);
 const errBox = (e, act) => `<div class="empty"><h2>${e instanceof api.KeyError ? 'A chave do TMDB deixou de funcionar' : 'Não conseguimos falar com o catálogo'}</h2><p>${e instanceof api.KeyError ? 'Abram as definições e colem uma chave nova.' : 'Vejam se têm internet e tentem outra vez. A vossa lista está guardada.'}</p><button class="btn pri" data-a="${e instanceof api.KeyError ? 'settings' : act}">${e instanceof api.KeyError ? 'Abrir definições' : 'Tentar outra vez'}</button></div>`;
 
+/* ---------- a Kiara decide ---------- */
+const CAT = `<svg class="cat" viewBox="0 0 160 150" aria-hidden="true"><path class="tail" d="M121 92c20 2 25 16 20 30-3 9-1 16 7 19" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round"/><path d="M22 100c0-30 16-46 34-52h40c22 5 37 24 37 52z" fill="currentColor"/><path d="M28 58c-1-14-1-30 2-42 1-4 5-4 8-1l14 14c6-2 18-2 24 0l14-14c3-3 7-3 8 1 3 12 3 28 2 42 0 20-15 32-36 32S28 78 28 58z" fill="currentColor"/><g fill="none" stroke="var(--face,#10231f)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><g class="eyes"><path d="M43 57c3-5 10-5 13 0M72 57c3-5 10-5 13 0"/></g><path d="M61 67h6l-3 4zM64 71c-1 5-6 6-9 3M64 71c1 5 6 6 9 3M34 68l-15-3M34 74l-14 3M94 68l15-3M94 74l14 3M46 99v-8M84 99v-8"/></g></svg>`;
+const pool = () => { const w = by('want'); return w.length > 1 ? w : [...w, ...(S.sug || []).filter((x) => !S.shows[x.id])]; };
+let kT;
+function kiara(skip) {
+  const all = pool(), l = all.filter((x) => x.id !== skip), win = l[Math.floor(Math.random() * l.length)];
+  if (!win) return;
+  openId = null; S.cur = null; clearTimeout(kT);
+  const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const draw = (s, done) => {
+    sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="kd ${done ? 'won' : ''}"><h1>${done ? 'A Kiara escolheu' : 'A Kiara está a pensar'}</h1>
+    <div class="kp">${CAT}${poster(s, 'w500', 1)}</div>${done ? `<p class="dt" role="status"><b>${esc(s.title)}</b></p><div class="acts"><button class="btn pri" data-a="kgo" data-id="${s.id}">${icon('play')}Vamos ver</button><button class="btn" data-a="kagain" data-id="${s.id}">${icon('refresh')}Outra vez</button></div><button class="lnk" data-a="open" data-id="${s.id}">Ver detalhes</button>` : ''}</div>`;
+  };
+  if (!sheet.open) sheet.showModal();
+  if (still || all.length < 2) return draw(win, true);
+  let i = 0;
+  const step = () => { if (!sheet.open) return; if (i < 7) { draw(all[i % all.length], false); kT = setTimeout(step, 110 + i++ * 28); } else draw(win, true); };
+  step();
+}
+
 /* ---------- ecrãs ---------- */
 function vHoje() {
   const act = [...by('watching'), ...by('want')], rows = [], rest = [];
@@ -61,14 +83,15 @@ function vHoje() {
   const p = pending().length, want = by('want');
   return `${p ? `<button class="ask" data-a="tab" data-v="deck">${icon('deck')}<span><b>O que acharam de ${p} ${p === 1 ? 'série' : 'séries'}?</b> Um toque em cada uma, e as sugestões ficam mais certeiras.</span>${icon('next')}</button>` : ''}
   <h1>Esta semana</h1>
-  ${Object.entries(days).map(([t, rs]) => `<section class="day"><h2>${dayName(+t)}</h2>${rs.map(({ s, d }) => `
+  <div class="week">${Object.entries(days).map(([t, rs]) => `<section class="day"><h2>${dayName(+t)}</h2>${rs.map(({ s, d }) => `
     <button class="ep" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<span class="epx"><b class="ept">${esc(s.title)}</b>
     <span>${epCode(d.ep)}${d.ep.name ? ', ' + esc(d.ep.name) : ''}</span>
     <span class="dim">${d.ep.timed ? hour(d.ep.when) + ', ' : ''}${esc(d.platforms[0] || d.airing?.channel || d.networks[0] || 'canal por confirmar')}</span>
-    <span class="tags">${d.ep.type === 'finale' ? '<i class="tag fin">Último da temporada</i>' : ''}${s.status === 'want' ? '<i class="tag">Querem ver</i>' : ''}</span></span></button>`).join('')}</section>`).join('')}
+    <span class="tags">${d.ep.type === 'finale' ? '<i class="tag fin">Último da temporada</i>' : ''}${s.status === 'want' ? '<i class="tag">Querem ver</i>' : ''}</span></span></button>`).join('')}</section>`).join('')}</div>
   ${wait ? '<div class="sk ep"></div><div class="sk ep"></div>' : !rows.length ? `<p class="lead">Nenhuma das vossas séries tem episódio novo nos próximos 7 dias. Boa altura para começar outra.</p>` : ''}
   ${rest.length ? `<section><h2 class="sec">Também estão a ver</h2>${rest.map(({ s, d }) => `<button class="row" data-a="open" data-id="${s.id}">${poster(s, 'w185')}<span><b>${esc(s.title)}</b><span class="dim">${nextLine(d)}</span></span></button>`).join('')}</section>` : ''}
-  ${want.length ? `<section><h2 class="sec">À vossa espera</h2><div class="shelf">${want.map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s)}<b>${esc(s.title)}</b></button>`).join('')}</div></section>` : ''}
+  ${want.length ? `<section><h2 class="sec">À vossa espera</h2><div class="shelf">${want.map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s)}<b>${esc(s.title)}</b>${s.by ? `<span class="mk">Pedida por ${esc(s.by)}</span>` : ''}</button>`).join('')}</div></section>` : ''}
+  ${pool().length > 1 ? `<button class="kask" data-a="kiara">${CAT}<span><b>Não se decidem?</b>A Kiara escolhe entre as que têm à espera.</span></button>` : ''}
   <button class="btn pri wide" data-a="tab" data-v="sug">${icon('spark')}Sugerir a próxima série</button>`;
 }
 function nextLine(d) {
@@ -130,7 +153,7 @@ const TABS = [['hoje', 'home', 'Hoje', vHoje], ['sug', 'spark', 'Sugestões', vS
 
 /* ---------- entrada ---------- */
 function vGate() {
-  const brand = '<p class="mark">O Que Vemos?</p>';
+  const brand = '<p class="mark">MJflix</p>';
   if (S.gate === 'login') return `<main class="gate">${brand}<h1>Sofá pronto?</h1><p>Entrem com a vossa conta Google. A lista é a mesma nos dois telemóveis.</p>${S.msg ? `<p class="err" role="alert">${esc(S.msg)}</p>` : ''}<button class="btn pri wide" data-a="login">Entrar com o Google</button></main>`;
   if (S.gate === 'sem-acesso') return `<main class="gate">${brand}<h1>Esta conta não tem acesso</h1><p>${esc(S.user?.email || '')} não está na lista de emails autorizados nas regras do Firestore.</p><button class="btn pri wide" data-a="logout">Usar outra conta</button></main>`;
   if (S.gate === 'erro') return `<main class="gate">${brand}<h1>Não foi possível abrir</h1><p>${esc(S.msg)}</p><button class="btn pri wide" data-a="reload">Tentar outra vez</button></main>`;
@@ -145,7 +168,7 @@ function render(keep) {
   if (S.gate) { app.innerHTML = vGate(); return; }
   const y = scrollY, car = $('.car')?.scrollLeft, chips = $('.chips')?.scrollLeft;
   const foc = document.activeElement?.id === 'q';
-  app.innerHTML = `<header><span class="mark">O Que Vemos?</span><button class="ib" data-a="settings" aria-label="Definições">${icon('gear')}</button></header>
+  app.innerHTML = `<header><span class="mark">MJflix</span><button class="ib" data-a="settings" aria-label="Definições">${icon('gear')}</button></header>
   ${DEMO ? '<p class="demo">Exemplo com dados ilustrativos</p>' : ''}<main class="v-${S.tab}">${TABS.find((t) => t[0] === S.tab)[3]()}</main>
   <nav aria-label="Principal">${TABS.map(([k, i, t]) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(i)}<span>${t}</span>${k === 'deck' && pending().length ? `<em aria-label="${pending().length} por avaliar">${pending().length}</em>` : ''}</button>`).join('')}</nav>`;
   scrollTo(0, keep ? y : 0);
@@ -198,6 +221,7 @@ function save(id, patch, text) {
   const old = S.shows[id], k = known(id);
   if (!k) return;
   const s = { id, title: k.title, year: k.year ?? null, poster: k.poster ?? null, genres: k.genres || [], status: 'seen', rating: null, at: Date.now(), ...(old || {}), ...patch };
+  if (patch.status === 'want' && old?.status !== 'want') s.by = S.user?.displayName?.split(' ')[0] || null;
   if (patch.status && old?.status !== patch.status) s.at = Date.now();
   S.ranked = null;
   Promise.resolve(store.put(s)).catch(() => toast('Não ficou guardado. Tentem outra vez.'));
@@ -240,9 +264,18 @@ async function openSettings() {
   <p>${store.kind === 'cloud' ? `Sessão de ${esc(S.user?.email)}. A lista é partilhada entre os dois.` : 'Modo local: a lista está só neste telemóvel. Para a partilhar, falta ligar o Firebase.'}</p>
   ${DEMO ? '' : `<h2 class="sec">Chaves</h2>${keyForm(m)}`}
   ${store.kind === 'cloud' ? '<button class="btn wide" data-a="logout">Terminar sessão</button>' : ''}
+  <h2 class="sec">Versão</h2><p>Publicada a ${vText(VERSION)}.</p><p class="dim" id="ver">A ver se há uma mais recente</p>
   <h2 class="sec">De onde vêm os dados</h2><p class="dim">Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Onde ver: JustWatch. Dias e horas: <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a> (CC BY-SA). Notas do IMDb e do Rotten Tomatoes: OMDb.</p></div>`;
   if (!sheet.open) sheet.showModal();
+  const n = await newer(), el = $('#ver');
+  if (el) el.innerHTML = n === null ? 'Não foi possível ver se há uma mais recente.' : n ? `Há uma mais recente, de ${vText(n)}. <button class="lnk" data-a="reload">${icon('refresh')}Atualizar</button>` : 'É a mais recente.';
 }
+async function newer() {
+  if (DEMO) return '';
+  try { const j = await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json(); return j.version !== VERSION ? j.version : ''; } catch { return null; }
+}
+async function checkNew() { const n = await newer(); if (n) { document.body.classList.add('old'); $('#upd').hidden = false; } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNew(); });
 
 /* ---------- ações ---------- */
 function leave(sel, fn) {
@@ -268,6 +301,8 @@ const A = {
   srate(b) { const id = +b.dataset.id, r = +b.dataset.v; save(id, { rating: S.shows[id]?.rating === r ? null : r }); },
   remove(b) { const id = +b.dataset.id, old = S.shows[id]; Promise.resolve(store.del(id)).catch(() => {}); S.ranked = null; toast(`${old.title} saiu da lista`, () => store.put(old)); },
   undo() { undo?.(); undo = null; $('#toast').classList.remove('on'); },
+  kiara() { kiara(); }, kagain(b) { kiara(+b.dataset.id); },
+  kgo(b) { const id = +b.dataset.id, t = known(id).title; sheet.close(); save(id, { status: 'watching' }, `${t} está em "A ver". Bom serão!`); },
   close() { sheet.close(); }, settings() { openSettings(); }, reload() { location.reload(); },
   async login() { try { S.msg = ''; await session.login(); } catch (e) { S.msg = e.code === 'auth/popup-blocked' ? 'O telemóvel bloqueou a janela do Google. Permitam janelas e tentem outra vez.' : e.code === 'auth/unauthorized-domain' ? 'Falta autorizar este endereço no Firebase, em Authentication, Settings, Authorized domains.' : 'A entrada não terminou. Tentem outra vez.'; render(); } },
   async logout() { if (sheet.open) sheet.close(); await session.logout(); },
@@ -344,7 +379,7 @@ async function start() {
   }
 }
 (async () => {
-  render();
+  render(); checkNew();
   if (!firebaseConfig || DEMO) { store = localStore(DEMO ? 'demo:' : ''); return start(); }
   try {
     session = await cloudSession(firebaseConfig, (u) => { S.user = u; S.shows = {}; if (u) start(); else { S.gate = 'login'; render(); } });
