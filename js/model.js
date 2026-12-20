@@ -4,7 +4,7 @@ import { US } from './seeds.js';
 import { THEMES } from './themes.js';
 import { feats, chance, themesOf } from './learn.js';
 
-export const G = { 10759: 'ação', 16: 'animação', 35: 'comédia', 80: 'crime', 99: 'documentário', 18: 'drama', 10751: 'família', 10762: 'infantil', 9648: 'mistério', 10763: 'notícias', 10764: 'reality', 10765: 'ficção científica e fantasia', 10766: 'novela', 10767: 'conversa', 10768: 'guerra e política', 37: 'western' };
+export const G = { 10759: 'ação', 16: 'animação', 35: 'comédia', 80: 'crime', 99: 'documentário', 18: 'drama', 10751: 'família', 10762: 'infantil', 9648: 'mistério', 10763: 'notícias', 10764: 'reality', 10765: 'ficção científica ou fantasia', 10766: 'novela', 10767: 'conversa', 10768: 'guerra e política', 37: 'western' };
 const SKIP = [10762, 10763, 10766, 10767];
 export const isReality = (s) => (s.genres || []).includes(10764);
 export const MOODS = {
@@ -36,7 +36,7 @@ export function profile(shows) {
   for (const k in g) g[k] /= Math.max(1, tot);
   return g;
 }
-const join = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' e ' + a.at(-1));
+const join = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + (/ ou /.test(a.at(-1)) ? ', e ' : ' e ') + a.at(-1));
 // O motivo: a série que mais pesou na escolha, o que têm em comum, e um facto útil para decidir.
 // As frases variam de série para série, mas só dizem o que os dados confirmam.
 const vary = (id, a) => a[id % a.length];

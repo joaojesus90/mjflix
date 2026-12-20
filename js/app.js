@@ -64,14 +64,14 @@ const score = (r, s) => {
   if (!r?.imdb && s?.vote) o.push(`<span class="rt"><b>TMDB</b> ${num(s.vote)}</span>`);
   return o.join('');
 };
-const where = (d) => d.platforms?.length ? esc(d.platforms.slice(0, 2).join(', ')) : 'Sem streaming conhecido em Portugal';
+const where = (d) => d.platforms?.length ? esc(d.platforms.slice(0, 2).join(', ')) : 'Sem streaming cá';
 const pending = () => Object.values(S.shows).filter((s) => s.status === 'seen' && !s.rating).sort((a, b) => a.at - b.at);
 // "Não me lembro": volta a perguntar ao fim de uma semana, ou quando pedirem.
 const unsure = () => Object.values(S.shows).filter((s) => s.status === 'unsure').sort((a, b) => a.at - b.at);
 // "Agora não" não é uma recusa: a série pode voltar às sugestões passado um mês.
 const active = () => Object.fromEntries(Object.entries(S.shows).filter(([, s]) => s.status !== 'later' || Date.now() - s.at < 30 * 864e5));
 const WANT_MAX = 10;
-const trailer = (d, cls = 'btn') => { const u = d.trailer ? `https://www.youtube.com/watch?v=${d.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${d.title} ${d.year || ''} series trailer`)}`; return `<a class="${cls}" href="${u}" target="_blank" rel="noopener" data-tr="${d.id}">${icon('play')}${d.trailer ? 'Ver trailer' : 'Procurar trailer'}</a>`; };
+const trailer = (d, cls = 'btn') => { const u = d.trailer ? `https://www.youtube.com/watch?v=${d.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${d.title} ${d.year || ''} series trailer`)}`; return `<a class="${cls}" href="${u}" target="_blank" rel="noopener" data-tr="${d.id}">${icon('play')}${cls === 'tl' ? 'Trailer' : d.trailer ? 'Ver trailer' : 'Procurar trailer'}</a>`; };
 const by = (st) => Object.values(S.shows).filter((s) => s.status === st).sort((a, b) => b.at - a.at);
 const errBox = (e, act) => `<div class="empty"><h2>${e instanceof api.KeyError ? 'A chave do TMDB deixou de funcionar' : 'Não conseguimos falar com o catálogo'}</h2><p>${e instanceof api.KeyError ? 'Abram as definições e colem uma chave nova.' : 'Vejam se têm internet e tentem outra vez. A vossa lista está guardada.'}</p><button class="btn pri" data-a="${e instanceof api.KeyError ? 'keys' : act}">${e instanceof api.KeyError ? 'Abrir definições' : 'Tentar outra vez'}</button></div>`;
 
@@ -81,7 +81,9 @@ const prior = () => S.meta.prior || Object.fromEntries((S.meta.taste || []).map(
 const think = () => (S.brain = train(examples(S.shows, S.meta.sig), prior()));
 const linkOf = (id) => (S.ranked || []).concat(S.deck || [], S.sug || []).find((x) => x.id === id)?.link || 0;
 const oddsOf = (d) => chance(S.brain || think(), feats(d), linkOf(d.id));
-const fit = (p) => `<p class="fit"><b>${Math.round(p * 100)}%</b> de hipóteses de gostarem${(S.brain?.n || 0) < 20 ? ', ainda é um palpite' : ''}</p>`;
+const fit = (p) => `<p class="fit"><b>${Math.round(p * 100)}%</b> de hipóteses de gostarem</p>`;
+// Diz uma vez, e não em cada cartão, que o modelo ainda conhece pouco.
+const guess = () => ((S.brain?.n || 0) < 20 ? `<p class="guess">Ainda são palpites. Faltam ${20 - (S.brain?.n || 0)} séries marcadas para os afinar.</p>` : '');
 // Sinais discretos: abrir (o), ver o trailer (t), passar à frente (i).
 let sigT, dirty = {};
 function note(d, kind) {
@@ -143,7 +145,7 @@ function vHoje() {
   const days = {};
   rows.forEach((r) => { (days[+d0(r.d.ep.when)] ||= []).push(r); });
   const p = pending().length, want = by('want');
-  return `${n0 ? star(n0, !!first) : wait ? '<div class="sk star"></div>' : ''}${p ? `<button class="ask" data-a="tab" data-v="deck">${icon('deck')}<span><b>O que acharam de ${p} ${p === 1 ? 'série' : 'séries'}?</b> Um toque em cada uma, e as sugestões ficam mais certeiras.</span>${icon('next')}</button>` : ''}
+  return `<h1 class="vh">Hoje</h1>${n0 ? star(n0, !!first) : wait ? '<div class="sk star"></div>' : ''}${p ? `<button class="ask" data-a="tab" data-v="deck">${icon('deck')}<span><b>O que acharam de ${p} ${p === 1 ? 'série' : 'séries'}?</b> Um toque em cada uma, e as sugestões ficam mais certeiras.</span>${icon('next')}</button>` : ''}
   ${rows.length || !n0 ? '<h2 class="sec big">Esta semana</h2>' : ''}
   <div class="week">${Object.entries(days).map(([t, rs]) => `<section class="day"><h2>${dayName(+t)}</h2>${rs.map(({ s, d }) => `
     <button class="ep" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<span class="epx"><b class="ept">${esc(s.title)}</b>
@@ -172,7 +174,7 @@ function goRow({ s, d }) {
   return `<div class="go"><button class="gob" data-a="open" data-id="${s.id}">${poster(s, 'w185')}<span class="gx"><b>${esc(s.title)}</b>${line}</span></button>${f ? `<button class="tick" data-a="plus" data-id="${s.id}" aria-label="Marcar ${epCode(f)} de ${esc(s.title)} como visto"><i>${icon('check')}</i>Visto</button>` : ''}</div>`;
 }
 function newRow({ s, n }) {
-  return `<div class="go"><button class="gob" data-a="open" data-id="${s.id}">${poster(s, 'w185')}<span class="gx"><b>${esc(s.title)}</b><span class="nx">${n.out ? `A temporada ${n.t} já saiu` : `A temporada ${n.t} chega a ${shortDay(n.when)}`}</span><span class="dim">Viram até à ${s.upTo}</span></span></button>${n.out ? `<button class="tick" data-a="resume" data-id="${s.id}" aria-label="Seguir a temporada ${n.t} de ${esc(s.title)}"><i>${icon('play')}</i>Seguir</button>` : ''}<button class="tick q" data-a="mute" data-id="${s.id}" data-v="${n.t}" aria-label="Não avisar mais sobre esta temporada de ${esc(s.title)}"><i>${icon('x')}</i>Ignorar</button></div>`;
+  return `<div class="go"><button class="gob" data-a="open" data-id="${s.id}">${poster(s, 'w185')}<span class="gx"><b>${esc(s.title)}</b><span class="nx">${n.out ? `A temporada ${n.t} já saiu` : `A temporada ${n.t} chega a ${shortDay(n.when)}`}</span><span class="dim">Viram ${s.upTo === 1 ? 'a primeira' : 'até à ' + s.upTo + '.ª'}</span></span></button>${n.out ? `<button class="tick" data-a="resume" data-id="${s.id}" aria-label="Seguir a temporada ${n.t} de ${esc(s.title)}"><i>${icon('play')}</i>Seguir</button>` : ''}<button class="tick q" data-a="mute" data-id="${s.id}" data-v="${n.t}" aria-label="Não avisar mais sobre esta temporada de ${esc(s.title)}"><i>${icon('x')}</i>Ignorar</button></div>`;
 }
 function star({ s, d }, soon) {
   const b = api.img(d.backdrop, 'w1280');
@@ -190,19 +192,19 @@ function nextLine(d) {
 const chip = (g, v, label) => `<button class="chip" data-a="filter" data-g="${g}" data-v="${v}" aria-pressed="${S.f[g] === v}">${label}</button>`;
 function vSug() {
   return `<h1>O que vemos a seguir?</h1>
-  <div class="chips" role="group" aria-label="Filtros">${chip('kind', 'ficcao', 'Ficção')}${chip('kind', 'reality', 'Reality e concursos')}<i></i>${Object.entries(MOODS).map(([k, m]) => chip('mood', k, m.label)).join('')}<i></i>${Object.entries(LENGTHS).map(([k, m]) => chip('length', k, m.label)).join('')}</div>
+  <div class="chips" role="group" aria-label="Filtros">${Object.values(S.f).some(Boolean) ? `<button class="chip clr" data-a="resetf">${icon('x')}Limpar</button>` : ''}${chip('kind', 'ficcao', 'Ficção')}${chip('kind', 'reality', 'Reality e concursos')}<i></i>${Object.entries(MOODS).map(([k, m]) => chip('mood', k, m.label)).join('')}<i></i>${Object.entries(LENGTHS).map(([k, m]) => chip('length', k, m.label)).join('')}</div>
   ${S.sugErr ? errBox(S.sugErr, 'resug') : !S.sug ? '<div class="car" aria-busy="true" aria-label="A escolher sugestões"><div class="sk card"></div><div class="sk card"></div></div>'
     : !S.sug.length && S.dry ? `<div class="empty"><h2>Já não há mais com estes filtros</h2><p>Tirem um filtro, ou voltem a ver as que já passaram.</p><button class="btn pri" data-a="resetf">Limpar filtros</button></div>`
-    : `<div class="car">${S.sug.map(sugCard).join('')}${S.sug.length < 5 && !S.dry ? '<div class="sk card"></div>' : ''}</div><button class="btn wide" data-a="more">${icon('refresh')}Trocar ${S.sug.length === 5 ? 'as 5' : 'todas'}</button>`}`;
+    : `<div class="car">${S.sug.map(sugCard).join('')}${S.sug.length < 5 && !S.dry ? '<div class="sk card"></div>' : ''}</div><button class="btn wide" data-a="more">${icon('refresh')}Trocar ${S.sug.length === 5 ? 'as 5' : 'todas'}</button>${guess()}`}`;
 }
 function sugCard(c) {
   const st = active()[c.id];
   return `<article class="card" data-card="${c.id}"><button class="pb" data-a="open" data-id="${c.id}" aria-label="Ver detalhes de ${esc(c.title)}">${poster(c, 'w500', 1)}</button>
-  <h2>${esc(c.title)}</h2>${fit(c.p)}<p class="meta">${[c.year, c.runtime && c.runtime + ' min', where(c)].filter(Boolean).join(', ')}</p><p class="rts">${score(c.rating, c)}</p>
-  <p class="why">${esc(c.why)}</p>${trailer(c, 'lnk')}
+  <h2>${esc(c.title)}</h2>${fit(c.p)}<p class="meta">${[c.year, c.runtime && c.runtime + ' min', where(c)].filter(Boolean).join(', ')}</p><p class="rts">${score(c.rating, c)}${trailer(c, 'tl')}</p>
+  <p class="why">${esc(c.why)}</p>
   ${st ? `<p class="done">${icon('check')}${st.status === 'want' ? 'Na lista para ver' : st.status === 'no' ? 'Não voltamos a sugerir' : st.status === 'unsure' ? 'Perguntamos mais tarde' : st.status === 'later' ? 'Fica para outra altura' : 'Nas vistas'}</p>`
     : S.asking === c.id ? `<div class="acts three">${[3, 2, 1].map((r) => react(c.id, r, 'sugrate')).join('')}</div><div class="acts">${solos(c.id, 'solo')}</div>`
-    : `<button class="btn pri" data-a="mark" data-id="${c.id}" data-v="want">${icon('plus')}Quero ver</button><div class="acts"><button class="btn" data-a="ask" data-id="${c.id}">Já vimos</button><button class="btn" data-a="mark" data-id="${c.id}" data-v="later">Agora não</button></div>`}
+    : `<div class="acts three"><button class="btn pri" data-a="mark" data-id="${c.id}" data-v="want">${icon('plus')}Quero ver</button><button class="btn" data-a="ask" data-id="${c.id}">${icon('check')}Já vimos</button><button class="btn" data-a="mark" data-id="${c.id}" data-v="later">${icon('moon')}Agora não</button></div>`}
   </article>`;
 }
 const react = (id, r, a, on, solo) => `<button class="btn re ${REACT[r][2]}" data-a="${a}" data-id="${id}" data-v="${r}" ${on !== undefined ? `aria-pressed="${on}"` : ''}>${icon(REACT[r][0])}<span>${solo ? SOLO[r] : r === 2 && a === 'sugrate' ? 'Foi ok' : REACT[r][1]}</span></button>`;
@@ -277,13 +279,14 @@ const keyForm = (m = {}) => `<form id="keys"><label>Chave do TMDB<input name="tm
 function render(keep) {
   if (S.gate) { app.innerHTML = S.html = vGate(); return; }
   const y = scrollY, car = $('.car')?.scrollLeft, chips = $('.chips')?.scrollLeft;
-  const foc = document.activeElement?.id === 'q';
+  const act = document.activeElement, foc = act?.id === 'q', key = app.contains(act) && act.dataset?.a ? ['a', 'id', 'v', 'g'].filter((k) => act.dataset[k]).map((k) => `[data-${k}="${act.dataset[k]}"]`).join('') : null;
   const html = `<header><button class="mark" data-a="tab" data-v="hoje" aria-label="MJflix, ir para Hoje">${WORD}</button><button class="ib" data-a="settings" aria-label="Definições">${icon('gear')}</button></header>
   ${DEMO ? '<p class="demo">Exemplo com dados ilustrativos</p>' : ''}<main class="v-${S.tab}">${TABS.find((t) => t[0] === S.tab)[3]()}</main>
   <nav aria-label="Principal">${TABS.map(([k, i, t]) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(i)}<span>${t}</span>${k === 'deck' && pending().length ? `<em aria-label="${pending().length} por avaliar">${pending().length}</em>` : ''}</button>`).join('')}</nav>`;
   // Se nada mudou no ecrã, não o redesenha.
   if (keep && html === S.html) return;
   app.innerHTML = S.html = html;
+  if (key && keep) app.querySelector(key)?.focus({ preventScroll: true });
   if (S.tab === 'deck') { loadOv(); const c = deckNow(); if (c && S.step === 'unseen') loadPitch(c); }
   scrollTo(0, keep ? y : 0);
   if (keep && car && $('.car')) $('.car').scrollLeft = car;
@@ -450,23 +453,23 @@ async function openShow(id) {
   if (d) { if (S.shows[id]?.status === 'watching') S.info[id] = d; note(d, 'o'); drawShow(d); } else sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="empty"><h2>Não abriu</h2><p>Vejam a ligação e tentem outra vez.</p><button class="btn pri" data-a="open" data-id="${id}">Tentar outra vez</button></div>`;
 }
 function drawShow(d) {
-  const s = S.shows[d.id], a = d.airing, u = api.img(d.poster, 'w780');
+  const s = S.shows[d.id], a = d.airing, u = api.img(d.backdrop, 'w1280');
   sheet.dataset.d = d.id; S.cur = d;
   const dd = (t, v) => (v ? `<div><dt>${t}</dt><dd>${v}</dd></div>` : '');
   const ep = d.ep && inDays(d.ep.when) >= 0 ? `${dayName(d.ep.when)}${d.ep.timed ? ' às ' + hour(d.ep.when) : ''}<br>${epCode(d.ep)}${d.ep.name ? ', ' + esc(d.ep.name) : ''}${d.ep.type === 'finale' ? '<br>Último da temporada' : ''}` : esc(nextLine(d));
   const st = [['want', 'Quero ver'], ['watching', 'A ver'], ['seen', 'Vista']];
   sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button>
-  <div class="hero">${poster({ title: d.title, poster: u ? d.poster : null }, 'w780', 1)}</div>
-  <div class="sb"><h1>${esc(d.title)}</h1><p class="meta">${[d.year, d.seasons && `${d.seasons} ${d.seasons === 1 ? 'temporada' : 'temporadas'}`, d.runtime && d.runtime + ' min', d.genres.map((g) => G[g]).filter(Boolean).slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</p>
-  ${!s || ['want', 'later', 'unsure'].includes(s.status) ? fit(oddsOf(d)) : ''}<p class="rts">${score(d.rating, d)}</p>
+  <div class="hero ${u ? '' : 'nob h' + hue(d.title)}">${u ? `<img src="${u}" alt="">` : ''}</div>
+  <div class="sb"><div class="hd">${poster(d, 'w342', 1)}<div><h1>${esc(d.title)}</h1><p class="meta">${[d.year, d.seasons && `${d.seasons} ${d.seasons === 1 ? 'temporada' : 'temporadas'}`, d.runtime && d.runtime + ' min', d.genres.map((g) => G[g]).filter(Boolean).slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</p>
+  ${!s || ['want', 'later', 'unsure'].includes(s.status) ? fit(oddsOf(d)) : ''}<p class="rts">${score(d.rating, d)}${trailer(d, 'tl')}</p></div></div>
   <div class="seg" role="group" aria-label="Estado">${st.map(([k, t]) => `<button data-a="status" data-id="${d.id}" data-v="${k}" aria-pressed="${s?.status === k}">${t}</button>`).join('')}</div>
   ${s?.status === 'seen' || s?.status === 'watching' ? `<div class="acts three">${[3, 2, 1].map((r) => react(d.id, r, 'srate', s.rating === r, s.who)).join('')}</div>` : ''}
+  ${d.overview ? `<p class="ov">${esc(d.overview)}</p>` : ''}
   ${s?.status === 'seen' ? `<h2 class="lb">Quem viu</h2><div class="seg" role="group" aria-label="Quem viu">${[['', 'Os dois'], ...US.map(([n]) => [n, `Só ${n}`])].map(([k, t]) => `<button data-a="who" data-id="${d.id}" data-v="${k}" aria-pressed="${(s.who || '') === k}">${t}</button>`).join('')}</div>` : ''}
   ${progress(s, d)}
   <dl>${dd('Próximo episódio', ep)}${dd('Onde ver em Portugal', d.platforms.length ? esc(d.platforms.join(', ')) : 'Sem streaming conhecido' + (d.buy.length ? '. Comprar ou alugar: ' + esc(d.buy.slice(0, 3).join(', ')) : ''))}
   ${dd('Canal de origem', esc(a?.channel ? a.channel + (a.country ? ` (${a.country})` : '') : d.networks[0] || ''))}${dd('Dia habitual', a?.days?.length ? esc(a.days.map((x) => DAYS[x] || x).join(', ')) + (a.country ? ', no país de origem' : '') : '')}</dl>
-  ${d.overview ? `<p class="ov">${esc(d.overview)}</p>` : ''}
-  ${trailer(d, 'lnk')}${d.imdb && !DEMO ? `<a class="lnk" href="https://www.imdb.com/title/${encodeURIComponent(d.imdb)}/" target="_blank" rel="noopener">${icon('ext')}Abrir no IMDb</a>` : ''}
+  ${d.imdb && !DEMO ? `<a class="lnk" href="https://www.imdb.com/title/${encodeURIComponent(d.imdb)}/" target="_blank" rel="noopener">${icon('ext')}Abrir no IMDb</a>` : ''}
   ${!s || ['want', 'later', 'unsure'].includes(s.status) ? `<button class="lnk" data-a="nope" data-id="${d.id}">${icon('x')}Não é para nós</button>` : ''}${s ? `<button class="lnk" data-a="remove" data-id="${d.id}">${icon('trash')}Tirar da nossa lista</button>` : ''}</div>`;
 }
 function progress(s, d) {
