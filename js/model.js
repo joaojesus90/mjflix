@@ -1,5 +1,6 @@
 // O modelo de gosto: pesos por resposta, proximidade entre séries e géneros, qualidade e novidade.
 import * as api from './api.js';
+import { US } from './seeds.js';
 
 export const G = { 10759: 'ação', 16: 'animação', 35: 'comédia', 80: 'crime', 99: 'documentário', 18: 'drama', 10751: 'família', 10762: 'infantil', 9648: 'mistério', 10763: 'notícias', 10764: 'reality', 10765: 'ficção científica e fantasia', 10766: 'novela', 10767: 'conversa', 10768: 'guerra e política', 37: 'western' };
 const SKIP = [10762, 10763, 10766, 10767];
@@ -11,7 +12,10 @@ export const MOODS = {
 };
 export const LENGTHS = { curto: { label: 'Até 35 min', min: 1, max: 35 }, medio: { label: '36 a 55 min', min: 36, max: 55 }, longo: { label: 'Mais de 55 min', min: 56, max: 400 } };
 
-export function weight(s) {
+// O que só um viu conta, mas com menos peso do que o gosto dos dois.
+const SOLO = 0.4;
+export const weight = (s) => base(s) * (s.who ? SOLO : 1);
+function base(s) {
   if (s.status === 'no') return -1;
   if (s.status === 'watching') return 2;
   if (s.status === 'want') return 1.2;
@@ -31,12 +35,13 @@ const join = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' e
 export function reason(c) {
   const src = c.src.sort((a, b) => b.v - a.v).slice(0, 2).map((x) => x.s);
   if (src.length) {
-    const loved = src.filter((s) => s.rating === 3);
+    const loved = src.filter((s) => s.rating === 3 && !s.who);
     if (loved.length) return `Porque adoraram ${join(loved.map((s) => s.title))}.`;
-    const s = src[0];
+    const s = src.find((x) => !x.who) || src[0];
+    if (s.who) return `Porque ${US.find(([n]) => n === s.who)?.[1] || ''} ${s.who} ${s.rating === 3 ? 'adorou' : 'viu'} ${s.title}.`;
     if (s.status === 'watching') return `Porque estão a ver ${s.title}.`;
     if (s.status === 'want') return `Parecida com ${s.title}, que querem ver.`;
-    return `Porque viram ${join(src.filter((x) => x.status === 'seen').map((x) => x.title))}.`;
+    return `Porque viram ${join(src.filter((x) => x.status === 'seen' && !x.who).map((x) => x.title))}.`;
   }
   if (c.shared.length) return `Tem ${join(c.shared.map((x) => G[x]))}, como outras de que gostam.`;
   return 'Está em alta esta semana.';

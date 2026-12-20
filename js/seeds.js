@@ -1,3 +1,6 @@
+// Quem usa a app: nome e artigo, para as frases.
+export const US = [['Miriam', 'a'], ['João', 'o']];
+
 // Lista inicial. As vistas entram sem avaliação: a app pergunta na primeira vez.
 export const SEEDS = [
   ['Below Deck', 2013, 'watching'],

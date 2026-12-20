@@ -115,3 +115,11 @@ h1,.big,.mark,.ept,.kask b,.card h2{font-family:var(--fd)}
 [data-look=noite] :is(h1,.big,.mark,.ept,.st,.kask b,.card h2){font-weight:600;letter-spacing:-.01em}[data-look=noite] .btn{border-radius:30px}[data-look=noite] .row .poster{border-radius:12px}[data-look=noite] .seg button{border-radius:18px}[data-look=noite] .pt{font-weight:700}
 @media(min-width:700px){.star{height:min(58dvh,560px)}}
 .demo{position:relative;z-index:3}.demo+main .star{margin-top:-108px}
+
+/* progresso e quem viu */
+.rowb{display:flex;align-items:center;gap:12px}.rowb .row{flex:1;min-width:0}.sm{width:auto;flex:none;min-height:44px;padding:8px 14px}
+.lb{font-size:1rem;margin:22px 0 8px}.lb+.seg{margin-top:0!important}.sel{display:block;font-weight:600}.sel select{display:block;width:100%;min-height:48px;margin-top:6px;background:var(--s1);color:var(--tx);border:1px solid var(--line);border-radius:var(--r);padding:0 12px;font:inherit;font-weight:500}.sel select:disabled{opacity:.5}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px}.two+.dim+.btn{margin-top:10px}.two .sel select{margin:0}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.bigp{width:min(100%,calc((100dvh - 480px)*.667))}
+@media(min-width:700px){.rowb{max-width:620px}}

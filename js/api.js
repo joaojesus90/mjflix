@@ -5,8 +5,8 @@ export const setKeys = (k) => { keys = { ...keys, ...k }; };
 export const hasOmdb = () => !!keys.omdb;
 
 const mem = new Map();
-const PFX = 'oqv:c2:';
-try { Object.keys(localStorage).filter((x) => x.startsWith('oqv:c:')).forEach((x) => localStorage.removeItem(x)); } catch { /* ignora */ }
+const PFX = 'oqv:c3:';
+try { Object.keys(localStorage).filter((x) => x.startsWith('oqv:c') && !x.startsWith(PFX)).forEach((x) => localStorage.removeItem(x)); } catch { /* ignora */ }
 function cacheGet(k) {
   if (mem.has(k)) { const c = mem.get(k); if (c.t > Date.now()) return c.v; }
   try { const c = JSON.parse(localStorage.getItem(PFX + k)); if (c && c.t > Date.now()) { mem.set(k, c); return c.v; } } catch { /* ignora */ }
@@ -70,7 +70,7 @@ export const details = (id) => cached('i:' + id, 8 * H, async () => {
   return {
     ...slim(d), overview, backdrop: d.backdrop_path || null,
     runtime: d.episode_run_time?.[0] || d.last_episode_to_air?.runtime || d.next_episode_to_air?.runtime || null,
-    seasons: d.number_of_seasons, episodes: d.number_of_episodes, status: d.status,
+    seasons: d.number_of_seasons, counts: Object.fromEntries((d.seasons || []).filter((x) => x.season_number > 0 && x.episode_count).map((x) => [x.season_number, x.episode_count])), episodes: d.number_of_episodes, status: d.status,
     networks: (d.networks || []).map((n) => n.name), imdb: d.external_ids?.imdb_id || null,
     platforms: [...new Set([...(pt.flatrate || []), ...(pt.free || []), ...(pt.ads || [])].map((p) => p.provider_name))],
     buy: [...new Set([...(pt.buy || []), ...(pt.rent || [])].map((p) => p.provider_name))],
