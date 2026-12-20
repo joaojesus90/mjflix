@@ -18,6 +18,7 @@ const SOLO = 0.4;
 const PART = 0.6;
 export const weight = (s) => base(s) * (s.who ? SOLO : 1) * (s.part ? PART : 1);
 function base(s) {
+  if (s.status === 'unsure') return 0;
   if (s.status === 'no') return -1;
   if (s.status === 'watching') return 2;
   if (s.status === 'want') return 1.2;
