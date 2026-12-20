@@ -1,4 +1,4 @@
-// Temas de gosto. O que está ligado guarda-se na base de dados, atrás do login, nunca aqui.
+// Temas que a app reconhece numa série. Quanto cada um pesa aprende-se com o uso e fica na base de dados, nunca aqui.
 // words: palavras-chave do TMDB. test: o que procurar na descrição. why: o que dizer na sugestão.
 export const THEMES = {
   quente: { label: 'Escaldantes', why: 'Pelo tema, promete aquecer a sala.', words: ['eroticism', 'sexuality', 'seduction', 'erotic thriller', 'open relationship', 'polyamory', 'infidelity', 'extramarital affair', 'sexual desire'],

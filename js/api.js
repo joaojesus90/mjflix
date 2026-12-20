@@ -6,7 +6,7 @@ export const setKeys = (k) => { keys = { ...keys, ...k }; };
 export const hasOmdb = () => !!keys.omdb;
 
 const mem = new Map();
-const PFX = 'oqv:c5:';
+const PFX = 'oqv:c6:';
 try { Object.keys(localStorage).filter((x) => x.startsWith('oqv:c') && !x.startsWith(PFX)).forEach((x) => localStorage.removeItem(x)); } catch { /* ignora */ }
 function cacheGet(k) {
   if (mem.has(k)) { const c = mem.get(k); if (c.t > Date.now()) return c.v; }
@@ -51,7 +51,7 @@ const ids = (r) => r.genre_ids || (r.genres || []).map((g) => g.id);
 const slim = (r) => ({
   tags: tagsOf(`${r.name} ${r.overview || ''}`, ids(r)), veto: Object.keys(THEMES).filter((k) => THEMES[k].not?.test(`${r.name} ${r.overview || ''}`)),
   id: r.id, title: r.name, orig: r.original_name, year: +(r.first_air_date || '').slice(0, 4) || null, first: r.first_air_date || null,
-  genres: r.genre_ids || (r.genres || []).map((g) => g.id), poster: r.poster_path || null,
+  genres: r.genre_ids || (r.genres || []).map((g) => g.id), poster: r.poster_path || null, lang: r.original_language || null,
   vote: r.vote_average || 0, votes: r.vote_count || 0, pop: r.popularity || 0,
 });
 const many = (j) => (j.results || []).map(slim);

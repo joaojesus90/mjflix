@@ -5,6 +5,7 @@ import * as api from './api.js';
 import { rank, pick, reason, pitch, MOODS, LENGTHS, G } from './model.js';
 import { icon } from './icons.js';
 import { THEMES } from './themes.js';
+import { feats, examples, train, chance } from './learn.js';
 import { MARK, WORD } from './logo.js';
 import { install } from './demo.js';
 
@@ -70,9 +71,31 @@ const unsure = () => Object.values(S.shows).filter((s) => s.status === 'unsure')
 // "Agora não" não é uma recusa: a série pode voltar às sugestões passado um mês.
 const active = () => Object.fromEntries(Object.entries(S.shows).filter(([, s]) => s.status !== 'later' || Date.now() - s.at < 30 * 864e5));
 const WANT_MAX = 10;
-const trailer = (d, cls = 'btn') => { const u = d.trailer ? `https://www.youtube.com/watch?v=${d.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${d.title} ${d.year || ''} series trailer`)}`; return `<a class="${cls}" href="${u}" target="_blank" rel="noopener">${icon('play')}${d.trailer ? 'Ver trailer' : 'Procurar trailer'}</a>`; };
+const trailer = (d, cls = 'btn') => { const u = d.trailer ? `https://www.youtube.com/watch?v=${d.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${d.title} ${d.year || ''} series trailer`)}`; return `<a class="${cls}" href="${u}" target="_blank" rel="noopener" data-tr="${d.id}">${icon('play')}${d.trailer ? 'Ver trailer' : 'Procurar trailer'}</a>`; };
 const by = (st) => Object.values(S.shows).filter((s) => s.status === st).sort((a, b) => b.at - a.at);
 const errBox = (e, act) => `<div class="empty"><h2>${e instanceof api.KeyError ? 'A chave do TMDB deixou de funcionar' : 'Não conseguimos falar com o catálogo'}</h2><p>${e instanceof api.KeyError ? 'Abram as definições e colem uma chave nova.' : 'Vejam se têm internet e tentem outra vez. A vossa lista está guardada.'}</p><button class="btn pri" data-a="${e instanceof api.KeyError ? 'keys' : act}">${e instanceof api.KeyError ? 'Abrir definições' : 'Tentar outra vez'}</button></div>`;
+
+/* ---------- o que a app aprende ---------- */
+// Ponto de partida guardado na base de dados. Os factos corrigem-no à medida que aparecem.
+const prior = () => S.meta.prior || Object.fromEntries((S.meta.taste || []).map((k) => [k, 0.5]));
+const think = () => (S.brain = train(examples(S.shows, S.meta.sig), prior()));
+const linkOf = (id) => (S.ranked || []).concat(S.deck || [], S.sug || []).find((x) => x.id === id)?.link || 0;
+const oddsOf = (d) => chance(S.brain || think(), feats(d), linkOf(d.id));
+const fit = (p) => `<p class="fit"><b>${Math.round(p * 100)}%</b> de hipóteses de gostarem${(S.brain?.n || 0) < 20 ? ', ainda é um palpite' : ''}</p>`;
+// Sinais discretos: abrir (o), ver o trailer (t), passar à frente (i).
+let sigT, dirty = {};
+function note(d, kind) {
+  if (!d?.genres || S.shows[d.id]) return;
+  const all = (S.meta.sig ||= {}), e = all[d.id];
+  if (!e && Object.keys(all).length > 300) return;
+  all[d.id] = { ...(e || {}), x: feats(d), [kind]: (e?.[kind] || 0) + 1 };
+  dirty[d.id] = all[d.id]; clearTimeout(sigT);
+  sigT = setTimeout(() => { const s = dirty; dirty = {}; Promise.resolve(store.setMeta({ sig: s })).catch(() => {}); }, 1200);
+}
+function accuracy() {
+  const l = Object.values(S.shows).filter((s) => s.p && s.rating && s.status === 'seen'), ok = l.filter((s) => (s.p >= 0.5) === (s.rating >= 2)).length;
+  return l.length < 5 ? '' : ` Das ${l.length} previsões que já puderam confirmar, acertou em ${ok}.`;
+}
 
 /* ---------- abertura ---------- */
 function intro() {
@@ -175,7 +198,7 @@ function vSug() {
 function sugCard(c) {
   const st = active()[c.id];
   return `<article class="card" data-card="${c.id}"><button class="pb" data-a="open" data-id="${c.id}" aria-label="Ver detalhes de ${esc(c.title)}">${poster(c, 'w500', 1)}</button>
-  <h2>${esc(c.title)}</h2><p class="meta">${[c.year, c.runtime && c.runtime + ' min', where(c)].filter(Boolean).join(', ')}</p><p class="rts">${score(c.rating, c)}</p>
+  <h2>${esc(c.title)}</h2>${fit(c.p)}<p class="meta">${[c.year, c.runtime && c.runtime + ' min', where(c)].filter(Boolean).join(', ')}</p><p class="rts">${score(c.rating, c)}</p>
   <p class="why">${esc(c.why)}</p>${trailer(c, 'lnk')}
   ${st ? `<p class="done">${icon('check')}${st.status === 'want' ? 'Na lista para ver' : st.status === 'no' ? 'Não voltamos a sugerir' : st.status === 'unsure' ? 'Perguntamos mais tarde' : st.status === 'later' ? 'Fica para outra altura' : 'Nas vistas'}</p>`
     : S.asking === c.id ? `<div class="acts three">${[3, 2, 1].map((r) => react(c.id, r, 'sugrate')).join('')}</div><div class="acts">${solos(c.id, 'solo')}</div>`
@@ -197,7 +220,7 @@ function choices(c) {
 function vPitch(c) {
   const d = S.full[c.id];
   if (!d) return '<div class="sk row"></div>';
-  return `<ul class="pitch">${pitch(c, d).map(([i, t]) => `<li>${icon(i)}<span>${esc(t)}</span></li>`).join('')}</ul>${trailer(d)}`;
+  return `${fit(oddsOf({ ...d, tags: [...new Set([...(d.tags || []), ...(c.tags || [])])] }))}<ul class="pitch">${pitch(c, d).map(([i, t]) => `<li>${icon(i)}<span>${esc(t)}</span></li>`).join('')}</ul>${trailer(d)}`;
 }
 async function loadPitch(c) {
   if (S.full[c.id]) return;
@@ -301,7 +324,13 @@ async function loadAll() {
     S.last[id] = d;
     // Ao marcar como vista, assume-se tudo o que já saiu. Muda-se no detalhe.
     const s = S.shows[id], up = d.last?.s || d.seasons;
-    if (s?.status === 'seen' && !s.upTo && up) Promise.resolve(store.put({ ...s, upTo: up })).catch(() => {});
+    const add = { ...(s?.status === 'seen' && !s.upTo && up ? { upTo: up } : {}), ...(s && !s.fx ? { fx: feats(d) } : {}) };
+    if (s && Object.keys(add).length) Promise.resolve(store.put({ ...s, ...add })).catch(() => {});
+  }
+  // Retrato das restantes séries, uma só vez, para o modelo aprender também com elas.
+  for (const { id } of Object.values(S.shows).filter((s) => !s.fx && s.status !== 'seen')) {
+    let d; try { d = await api.details(id); } catch { continue; }
+    if (S.shows[id] && !S.shows[id].fx) Promise.resolve(store.put({ ...S.shows[id], fx: feats(d) })).catch(() => {});
   }
   if (S.tab === 'hoje' && !S.gate) render(true);
 }
@@ -311,8 +340,8 @@ async function loadSug(fresh) {
   if (fresh) S.ranked = null;
   if (S.tab === 'sug') render(true);
   try {
-    S.ranked ||= await rank(active(), S.f, S.meta.taste);
-    const r = await pick(S.ranked, S.f, new Set([...S.seen, ...Object.keys(active()).map(Number)]));
+    S.ranked ||= await rank(active(), S.f, think());
+    const r = await pick(S.ranked, S.f, new Set([...S.seen, ...Object.keys(active()).map(Number)]), S.brain);
     if (me !== busy) return;
     S.sug = r; r.forEach((x) => S.seen.add(x.id));
   } catch (e) { if (me !== busy) return; S.sugErr = e; }
@@ -322,7 +351,7 @@ async function loadDeck() {
   S.deckErr = null;
   try {
     // Séries muito vistas perto do vosso gosto: são as que mais provavelmente já conhecem.
-    S.deck = (await rank(S.shows, {}, S.meta.taste)).filter((c) => c.votes > 150).sort((a, b) => (b.score + Math.log10(b.votes + 1)) - (a.score + Math.log10(a.votes + 1))).slice(0, 60);
+    S.deck = (await rank(S.shows, {}, think())).filter((c) => c.votes > 150).sort((a, b) => (b.score + Math.log10(b.votes + 1)) - (a.score + Math.log10(a.votes + 1))).slice(0, 60);
   } catch (e) { S.deckErr = e; }
   if (S.tab === 'deck') render(true);
 }
@@ -340,6 +369,10 @@ function save(id, patch, text) {
   const old = S.shows[id], k = known(id);
   if (!k) return;
   const s = { id, title: k.title, year: k.year ?? null, poster: k.poster ?? null, genres: k.genres || [], status: 'seen', rating: null, lang: 'en', at: Date.now(), ...(old || {}), ...patch };
+  if (patch.prog) { s.progAt = Date.now(); s.eps = (old?.eps || 0) + 1; }
+  const rich = S.full[id] || S.sug?.find((x) => x.id === id) || (S.cur?.id === id ? S.cur : null);
+  if (!s.fx && rich?.genres) s.fx = feats(rich);
+  if (!old && !s.p && (k.p || rich?.p)) s.p = +(rich?.p || k.p).toFixed(2);
   if (patch.status === 'seen' && old?.status !== 'seen') { s.upTo = null; s.part = false; delete S.last[id]; setTimeout(loadInfo, 400); }
   if (patch.status && patch.status !== 'seen') s.who = null;
   if (patch.status === 'watching' && old?.status !== 'watching') {
@@ -368,7 +401,7 @@ async function openShow(id) {
   if (!sheet.open) sheet.showModal();
   let d; try { d = await api.full(id); } catch { d = null; }
   if (openId !== id) return;
-  if (d) { if (S.shows[id]?.status === 'watching') S.info[id] = d; drawShow(d); } else sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="empty"><h2>Não abriu</h2><p>Vejam a ligação e tentem outra vez.</p><button class="btn pri" data-a="open" data-id="${id}">Tentar outra vez</button></div>`;
+  if (d) { if (S.shows[id]?.status === 'watching') S.info[id] = d; note(d, 'o'); drawShow(d); } else sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="empty"><h2>Não abriu</h2><p>Vejam a ligação e tentem outra vez.</p><button class="btn pri" data-a="open" data-id="${id}">Tentar outra vez</button></div>`;
 }
 function drawShow(d) {
   const s = S.shows[d.id], a = d.airing, u = api.img(d.poster, 'w780');
@@ -379,7 +412,7 @@ function drawShow(d) {
   sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button>
   <div class="hero">${poster({ title: d.title, poster: u ? d.poster : null }, 'w780', 1)}</div>
   <div class="sb"><h1>${esc(d.title)}</h1><p class="meta">${[d.year, d.seasons && `${d.seasons} ${d.seasons === 1 ? 'temporada' : 'temporadas'}`, d.runtime && d.runtime + ' min', d.genres.map((g) => G[g]).filter(Boolean).slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</p>
-  <p class="rts">${score(d.rating, d)}</p>
+  ${!s || ['want', 'later', 'unsure'].includes(s.status) ? fit(oddsOf(d)) : ''}<p class="rts">${score(d.rating, d)}</p>
   <div class="seg" role="group" aria-label="Estado">${st.map(([k, t]) => `<button data-a="status" data-id="${d.id}" data-v="${k}" aria-pressed="${s?.status === k}">${t}</button>`).join('')}</div>
   ${s?.status === 'seen' || s?.status === 'watching' ? `<div class="acts three">${[3, 2, 1].map((r) => react(d.id, r, 'srate', s.rating === r, s.who)).join('')}</div>` : ''}
   ${s?.status === 'seen' ? `<h2 class="lb">Quem viu</h2><div class="seg" role="group" aria-label="Quem viu">${[['', 'Os dois'], ...US.map(([n]) => [n, `Só ${n}`])].map(([k, t]) => `<button data-a="who" data-id="${d.id}" data-v="${k}" aria-pressed="${(s.who || '') === k}">${t}</button>`).join('')}</div>` : ''}
@@ -401,16 +434,20 @@ function progress(s, d) {
   <label class="sel"><span class="vh">Episódio</span><select data-c="pn" data-id="${d.id}" ${p.s ? '' : 'disabled'}>${opt(0, p.n, 'Nenhum')}${list(max).map((x) => opt(x, Math.min(p.n, max), `Episódio ${x}`)).join('')}</select></label></div>
   <p class="dim">${!s.prog ? 'Digam onde vão, e a app conta o que falta.' : n ? (n === 1 ? 'Falta 1 episódio.' : `Faltam ${n} episódios.`) : 'Estão em dia.'}</p>${!s.prog || n ? `<button class="btn" data-a="caught" data-id="${d.id}">${icon('check')}Já vimos tudo o que saiu</button>` : ''}`;
 }
-// Um endereço com #gosto=tema,tema abre as definições já com uma proposta, para confirmar.
+// Um endereço com #gosto=tema,tema guarda o ponto de partida, sem mais perguntas.
 async function proposed() {
   const m = /^#gosto=([a-z,]+)$/.exec(location.hash);
   if (!m || S.gate) return;
-  const t = m[1].split(',').filter((k) => THEMES[k]);
   history.replaceState(null, '', location.pathname + location.search);
-  if (t.length) { await openSettings(t); sheet.querySelector('.fold').open = true; }
+  const p = Object.fromEntries(m[1].split(',').filter((k) => THEMES[k]).map((k) => [k, 0.5]));
+  if (!Object.keys(p).length) return;
+  try { await store.setMeta({ prior: p }); } catch { toast('Não ficou guardado. Tentem outra vez.'); return; }
+  S.meta.prior = p; S.ranked = null; S.sug = null; S.deck = null; S.seen.clear();
+  if (S.tab === 'sug') loadSug(true); if (S.tab === 'deck') loadDeck();
+  toast('Ponto de partida guardado. Daqui para a frente aprende convosco');
 }
 window.addEventListener('hashchange', proposed);
-async function openSettings(want) {
+async function openSettings() {
   openId = null; delete sheet.dataset.d;
   const m = DEMO ? S.meta : await store.getMeta().catch(() => S.meta);
   S.meta = { ...S.meta, ...m };
@@ -418,9 +455,8 @@ async function openSettings(want) {
   sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="sb top set"><h1>Definições</h1>
   <h2 class="lb">Visual</h2><div class="looks" role="group" aria-label="Visual">${Object.entries(LOOKS).map(([k, [t, c]]) => `<button data-a="look" data-v="${k}" aria-pressed="${look() === k}"><i style="background:${c}"></i>${t}</button>`).join('')}</div>
   <div class="folds">
-  ${fold('O vosso gosto', 'Temas que sobem nas sugestões', `<div class="themes" role="group" aria-label="Temas">${Object.entries(THEMES).map(([k, t]) => `<button class="chip" data-a="theme" data-v="${k}" aria-pressed="${(want || S.meta.taste || []).includes(k)}">${t.label}</button>`).join('')}</div><p class="hint">Cada tema sobe um pouco. As vossas avaliações continuam a mandar mais. Fica guardado só na vossa base de dados.</p><button class="btn pri" id="tsave" data-a="taste" ${want ? '' : 'hidden'}>Guardar gosto</button>`)}
   ${fold('Conta', cloud ? esc(S.user?.email || '') : 'Só neste aparelho', cloud ? '<p>A lista é partilhada entre os dois.</p><button class="btn" data-a="logout">Terminar sessão</button>' : '<p>A lista está só neste aparelho, sem partilha.</p>')}
-  ${fold('Sobre', `Versão de ${vText(VERSION)}`, `<p id="ver" class="dim">A ver se há uma mais recente</p><p class="dim">Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Onde ver: JustWatch. Dias e horas: <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a> (CC BY-SA). Notas do IMDb e do Rotten Tomatoes: OMDb.</p>${DEMO ? '' : `<details class="keys"><summary>Trocar as chaves do catálogo</summary>${keyForm(m)}</details>`}`)}
+  ${fold('Sobre', `Versão de ${vText(VERSION)}`, `<p id="ver" class="dim">A ver se há uma mais recente</p><p>As sugestões aprendem com o que marcam, abrem, veem e passam à frente, os dois.${accuracy()}</p><p class="dim">Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Onde ver: JustWatch. Dias e horas: <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a> (CC BY-SA). Notas do IMDb e do Rotten Tomatoes: OMDb.</p>${DEMO ? '' : `<details class="keys"><summary>Trocar as chaves do catálogo</summary>${keyForm(m)}</details>`}`)}
   </div></div>`;
   if (!sheet.open) sheet.showModal();
   const n = await newer(), el = $('#ver');
@@ -443,7 +479,7 @@ const A = {
   tab(b) { S.tab = b.dataset.v; S.step = 'base'; render(); if (S.tab === 'sug' && !S.sug) loadSug(); if (S.tab === 'deck' && !S.deck) loadDeck(); if (S.tab === 'hoje') loadInfo(); },
   filter(b) { const { g, v } = b.dataset; S.f = { ...S.f, [g]: S.f[g] === v ? undefined : v }; S.seen.clear(); loadSug(true); },
   resetf() { S.f = {}; S.seen.clear(); loadSug(true); },
-  more() { loadSug(); }, resug() { loadSug(true); }, redeck() { loadDeck(); },
+  more() { (S.sug || []).forEach((x) => { if (!S.meta.sig?.[x.id]?.o && !S.meta.sig?.[x.id]?.t) note(x, 'i'); }); loadSug(); }, resug() { loadSug(true); }, redeck() { loadDeck(); },
   list(b) { S.list = b.dataset.v; render(true); },
   solo(b) { const id = +b.dataset.id; S.asking = null; save(id, { status: 'seen', rating: null, who: b.dataset.v }, `${known(id).title}: só ${art(b.dataset.v)} viu`); },
   dsolo(b) { const id = +b.dataset.id; S.hold = id; S.step = 'base'; save(id, { status: 'seen', rating: null, who: b.dataset.v }); },
@@ -470,13 +506,6 @@ const A = {
   remove(b) { const id = +b.dataset.id, old = S.shows[id]; Promise.resolve(store.del(id)).catch(() => {}); S.ranked = null; toast(`${old.title} saiu da lista`, () => store.put(old)); },
   undo() { undo?.(); undo = null; $('#toast').classList.remove('on'); },
   look(b) { look(b.dataset.v); document.querySelectorAll('.looks button').forEach((x) => x.setAttribute('aria-pressed', x === b)); },
-  theme(b) { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); $('#tsave').hidden = false; },
-  async taste() {
-    const t = [...sheet.querySelectorAll('[data-a=theme][aria-pressed=true]')].map((x) => x.dataset.v);
-    try { await store.setMeta({ taste: t }); } catch { toast('Não ficou guardado. Tentem outra vez.'); return; }
-    S.meta.taste = t; S.ranked = null; S.sug = null; S.deck = null; S.seen.clear(); sheet.close();
-    if (S.tab === 'sug') loadSug(true); if (S.tab === 'deck') loadDeck(); toast('Gosto guardado. As próximas sugestões já contam com ele');
-  },
   kiara() { kiara(); }, kagain(b) { kiara(+b.dataset.id); },
   kgo(b) { const id = +b.dataset.id, t = known(id).title; sheet.close(); save(id, { status: 'watching' }, `${t} está em "A ver". Bom serão!`); },
   close() { sheet.close(); }, settings() { openSettings(); }, async keys() { await openSettings(); sheet.querySelectorAll('details').forEach((x) => { if (x.matches('.keys') || x.querySelector('.keys')) x.open = true; }); }, reload() { location.reload(); },
@@ -561,6 +590,8 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('dragstart', (e) => { if (e.target.closest('.bigp')) e.preventDefault(); });
 let acting = false;
 document.addEventListener('click', (e) => {
+  const tr = e.target.closest('a[data-tr]');
+  if (tr) { const id = +tr.dataset.tr; note(S.full[id] || S.sug?.find((x) => x.id === id) || S.cur, 't'); }
   const b = e.target.closest('[data-a]');
   if (!b) { if (e.target === sheet) sheet.close(); return; }
   if (dragged && b.matches('.bigp')) { dragged = false; return; }

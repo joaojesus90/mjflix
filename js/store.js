@@ -12,7 +12,7 @@ export function localStore(prefix = '') {
     async put(s) { shows = { ...shows, [s.id]: s }; emit(); },
     async del(id) { const { [id]: _, ...rest } = shows; shows = rest; emit(); },
     async getMeta() { return meta; },
-    async setMeta(m) { meta = { ...meta, ...m }; write(prefix + 'meta', meta); },
+    async setMeta(m) { meta = { ...meta, ...m, ...(m.sig ? { sig: { ...meta.sig, ...m.sig } } : {}) }; write(prefix + 'meta', meta); },
   };
 }
 
