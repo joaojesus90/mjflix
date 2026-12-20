@@ -4,7 +4,7 @@ import { localStore, cloudSession } from './store.js';
 import * as api from './api.js';
 import { rank, pick, reason, pitch, MOODS, LENGTHS, G } from './model.js';
 import { icon } from './icons.js';
-import { MARK } from './logo.js';
+import { MARK, WORD } from './logo.js';
 import { install } from './demo.js';
 
 const DEMO = window.OQV_DEMO || new URLSearchParams(location.search).has('demo');
@@ -254,7 +254,7 @@ const TABS = [['hoje', 'home', 'Hoje', vHoje], ['sug', 'spark', 'Sugestões', vS
 
 /* ---------- entrada ---------- */
 function vGate() {
-  const brand = '<p class="mark big">${MARK}<span>flix</span></p>';
+  const brand = `<p class="mark big" role="img" aria-label="MJflix"><span class="tile">${MARK}</span>${WORD}</p>`;
   if (S.gate === 'login') return `<main class="gate">${brand}<h1>Sofá pronto?</h1><p>Entrem com a vossa conta Google. A lista é a mesma nos dois telemóveis.</p>${S.msg ? `<p class="err" role="alert">${esc(S.msg)}</p>` : ''}<button class="btn pri wide" data-a="login">Entrar com o Google</button></main>`;
   if (S.gate === 'sem-acesso') return `<main class="gate">${brand}<h1>Esta conta não tem acesso</h1><p>${esc(S.user?.email || '')} não está na lista de emails autorizados nas regras do Firestore.</p><button class="btn pri wide" data-a="logout">Usar outra conta</button></main>`;
   if (S.gate === 'erro') return `<main class="gate">${brand}<h1>Não foi possível abrir</h1><p>${esc(S.msg)}</p><button class="btn pri wide" data-a="reload">Tentar outra vez</button></main>`;
@@ -269,7 +269,7 @@ function render(keep) {
   if (S.gate) { app.innerHTML = S.html = vGate(); return; }
   const y = scrollY, car = $('.car')?.scrollLeft, chips = $('.chips')?.scrollLeft;
   const foc = document.activeElement?.id === 'q';
-  const html = `<header><button class="mark" data-a="tab" data-v="hoje" aria-label="MJflix, ir para Hoje">${MARK}<span>flix</span></button><button class="ib" data-a="settings" aria-label="Definições">${icon('gear')}</button></header>
+  const html = `<header><button class="mark" data-a="tab" data-v="hoje" aria-label="MJflix, ir para Hoje">${WORD}</button><button class="ib" data-a="settings" aria-label="Definições">${icon('gear')}</button></header>
   ${DEMO ? '<p class="demo">Exemplo com dados ilustrativos</p>' : ''}<main class="v-${S.tab}">${TABS.find((t) => t[0] === S.tab)[3]()}</main>
   <nav aria-label="Principal">${TABS.map(([k, i, t]) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(i)}<span>${t}</span>${k === 'deck' && pending().length ? `<em aria-label="${pending().length} por avaliar">${pending().length}</em>` : ''}</button>`).join('')}</nav>`;
   // Se nada mudou no ecrã, não o redesenha.

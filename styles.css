@@ -162,9 +162,9 @@ a.btn{color:inherit;text-decoration:none}.pitch{list-style:none;padding:0;margin
 @media(max-width:699px){.woo h1{font-size:1.375rem}.woo .bigp{width:calc((100dvh - 636px)*.667);min-width:112px}.woo .syn{-webkit-line-clamp:2;min-height:2.8em}}
 
 /* logótipo */
-.mark,[data-look] .mark{display:inline-flex;align-items:flex-end;gap:3px;min-height:44px;padding:6px 0;color:var(--logo);font:800 1.5rem/1 Schibsted,system-ui,sans-serif;letter-spacing:-.045em}.lg{height:29px;width:auto;display:block}.mark span{padding-bottom:1px}.mark.big .lg{height:58px}[data-look] .mark.big{font-size:3rem;gap:6px}
-#intro{position:fixed;inset:0;z-index:50;background:var(--bg);display:grid;place-items:center;color:var(--logo)}#intro .lg{width:min(44vw,220px);height:auto}#intro .ll{stroke-dasharray:1;animation:draw .95s cubic-bezier(.6,0,.2,1) both}#intro .le{animation:blink .3s .85s both}#intro.bye{transition:opacity .4s,transform .4s cubic-bezier(.5,0,.9,.4);opacity:0;transform:scale(2.6);pointer-events:none}
-@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes blink{from{opacity:0;transform:translateY(5px)}}
+.mark,[data-look] .mark{display:inline-flex;align-items:center;min-height:44px;color:var(--logo)}.lg,.wd{display:block;width:auto}.wd{height:26px}.mark.big{gap:14px}.mark.big .wd{height:38px}.tile{width:64px;height:64px;border-radius:17px;background:var(--logo);color:var(--bg);display:grid;place-items:center}.tile .lg{height:43px}
+#intro{position:fixed;inset:0;z-index:50;background:var(--bg);display:grid;place-items:center;color:var(--logo)}#intro .lg{height:min(38vw,190px);animation:reveal .9s cubic-bezier(.6,0,.2,1) both}#intro.bye{transition:opacity .4s,transform .4s cubic-bezier(.5,0,.9,.4);opacity:0;transform:scale(2.6);pointer-events:none}
+@keyframes reveal{from{clip-path:inset(0 100% 0 0);transform:translateX(-14px) rotate(-5deg)}to{clip-path:inset(0);transform:none}}
 .sign{color:var(--dim);text-align:center;margin-top:30px;font-size:.9375rem}.sign .lnk{margin:0}
 .ded{min-height:100%;display:flex;flex-direction:column;justify-content:center;gap:16px;max-width:430px;margin:auto;padding:40px 26px calc(40px + env(safe-area-inset-bottom));font-size:1.1875rem;line-height:1.5}.ded p:first-of-type{font-family:var(--fd);font-size:2.25rem;font-weight:800;line-height:1.1}[data-look=bilheteira] .ded p:first-of-type{font-weight:400}.dk .cat{width:120px;color:var(--logo)}.ded .btn{margin-top:14px}
 /* definições */
