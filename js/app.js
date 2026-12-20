@@ -1,9 +1,10 @@
 import { firebaseConfig } from '../config.js';
-import { SEEDS, US, PHRASES } from './seeds.js';
+import { SEEDS, US } from './seeds.js';
 import { localStore, cloudSession } from './store.js';
 import * as api from './api.js';
 import { rank, pick, reason, pitch, MOODS, LENGTHS, G } from './model.js';
 import { icon } from './icons.js';
+import { THEMES } from './themes.js';
 import { MARK, WORD } from './logo.js';
 import { install } from './demo.js';
 
@@ -73,21 +74,7 @@ const trailer = (d, cls = 'btn') => { const u = d.trailer ? `https://www.youtube
 const by = (st) => Object.values(S.shows).filter((s) => s.status === st).sort((a, b) => b.at - a.at);
 const errBox = (e, act) => `<div class="empty"><h2>${e instanceof api.KeyError ? 'A chave do TMDB deixou de funcionar' : 'Não conseguimos falar com o catálogo'}</h2><p>${e instanceof api.KeyError ? 'Abram as definições e colem uma chave nova.' : 'Vejam se têm internet e tentem outra vez. A vossa lista está guardada.'}</p><button class="btn pri" data-a="${e instanceof api.KeyError ? 'keys' : act}">${e instanceof api.KeyError ? 'Abrir definições' : 'Tentar outra vez'}</button></div>`;
 
-/* ---------- só nosso ---------- */
-const plain = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const me = () => US.find(([n]) => plain(S.user?.displayName).startsWith(plain(n)))?.[0] || null;
-const [HER, HIM] = [US[0][0], US[1][0]];
-const phrases = () => (S.meta.phrases?.length ? S.meta.phrases : PHRASES);
-const today = () => phrases()[Math.floor(d0(Date.now()) / 864e5) % phrases().length];
-const anyPhrase = () => phrases()[Math.floor(Math.random() * phrases().length)];
-const DED = `Miri,\n\npediste uma app para ser mais fácil escolhermos a próxima série. Aqui está ela.\n\nFoi feita só para nós dois, com as séries que já vimos juntos. Quando não nos entendermos, a Kiara desempata.\n\n${HIM}`;
-function dedication(preview) {
-  const t = S.meta.ded || DED;
-  sheet.innerHTML = `<div class="ded"><div class="dk">${CAT}</div>${t.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}<button class="btn pri" data-a="${preview ? 'close' : 'dedok'}">${preview ? 'Fechar' : 'Vamos a isso'}</button></div>`;
-  if (!sheet.open) sheet.showModal();
-}
-// Só aparece depois de o João a entregar, e uma vez, a quem não é ele.
-function maybeDed() { if (S.meta.dedOn && !S.meta.dedSeen && S.user && me() !== HIM && !sheet.open) dedication(); }
+/* ---------- abertura ---------- */
 function intro() {
   let seen; try { seen = sessionStorage.getItem('oqv:intro'); sessionStorage.setItem('oqv:intro', '1'); } catch { seen = 1; }
   if (seen || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
@@ -107,7 +94,7 @@ function kiara(skip) {
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
   const draw = (s, done) => {
     sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="kd ${done ? 'won' : ''}"><h1>${done ? 'A Kiara escolheu' : 'A Kiara está a pensar'}</h1>
-    <div class="kp">${CAT}${poster(s, 'w500', 1)}</div>${done ? `<p class="dt" role="status"><b>${esc(s.title)}</b></p><p class="dim">${esc(anyPhrase())}</p><div class="acts"><button class="btn pri" data-a="kgo" data-id="${s.id}">${icon('play')}Vamos ver</button><button class="btn" data-a="kagain" data-id="${s.id}">${icon('refresh')}Outra vez</button></div><button class="lnk" data-a="open" data-id="${s.id}">Ver detalhes</button>` : ''}</div>`;
+    <div class="kp">${CAT}${poster(s, 'w500', 1)}</div>${done ? `<p class="dt" role="status"><b>${esc(s.title)}</b></p><div class="acts"><button class="btn pri" data-a="kgo" data-id="${s.id}">${icon('play')}Vamos ver</button><button class="btn" data-a="kagain" data-id="${s.id}">${icon('refresh')}Outra vez</button></div><button class="lnk" data-a="open" data-id="${s.id}">Ver detalhes</button>` : ''}</div>`;
   };
   if (!sheet.open) sheet.showModal();
   if (still || all.length < 2) return draw(win, true);
@@ -144,9 +131,8 @@ function vHoje() {
   ${late.length + rest.length ? `<section><h2 class="sec">Continuar a ver</h2><div class="goes">${[...late, ...rest].map(goRow).join('')}</div></section>` : ''}
   ${fresh.length ? `<section><h2 class="sec">Há temporada nova</h2><div class="goes">${fresh.map(newRow).join('')}</div></section>` : ''}
   ${want.length ? `<section><h2 class="sec">À vossa espera</h2><div class="shelf">${want.slice(0, 5).map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s)}<b>${esc(s.title)}</b>${s.by ? `<span class="mk">Pedida por ${esc(s.by)}</span>` : ''}</button>`).join('')}</div></section>` : ''}
-  ${pool().length > 1 ? `<button class="kask" data-a="kiara">${CAT}<span><b>Não se decidem?</b>A Kiara escolhe. ${esc(today())}</span></button>` : ''}
-  <button class="btn pri wide" data-a="tab" data-v="sug">${icon('spark')}Sugerir a próxima série</button>
-  <p class="sign">Feita pelo ${HIM} para a ${HER}. Só para nós dois, e para a Kiara.${S.meta.dedOn ? '<br><button class="lnk" data-a="ded">Ler a dedicatória</button>' : ''}</p>`;
+  ${pool().length > 1 ? `<button class="kask" data-a="kiara">${CAT}<span><b>Não se decidem?</b>A Kiara escolhe entre as que têm à espera.</span></button>` : ''}
+  <button class="btn pri wide" data-a="tab" data-v="sug">${icon('spark')}Sugerir a próxima série</button>`;
 }
 // Temporada depois da última que viram. Só aparece em Hoje quando já saiu ou faltam até 14 dias.
 function newSeason(s) {
@@ -325,7 +311,7 @@ async function loadSug(fresh) {
   if (fresh) S.ranked = null;
   if (S.tab === 'sug') render(true);
   try {
-    S.ranked ||= await rank(active(), S.f);
+    S.ranked ||= await rank(active(), S.f, S.meta.taste);
     const r = await pick(S.ranked, S.f, new Set([...S.seen, ...Object.keys(active()).map(Number)]));
     if (me !== busy) return;
     S.sug = r; r.forEach((x) => S.seen.add(x.id));
@@ -336,7 +322,7 @@ async function loadDeck() {
   S.deckErr = null;
   try {
     // Séries muito vistas perto do vosso gosto: são as que mais provavelmente já conhecem.
-    S.deck = (await rank(S.shows)).filter((c) => c.votes > 150).sort((a, b) => (b.score + Math.log10(b.votes + 1)) - (a.score + Math.log10(a.votes + 1))).slice(0, 60);
+    S.deck = (await rank(S.shows, {}, S.meta.taste)).filter((c) => c.votes > 150).sort((a, b) => (b.score + Math.log10(b.votes + 1)) - (a.score + Math.log10(a.votes + 1))).slice(0, 60);
   } catch (e) { S.deckErr = e; }
   if (S.tab === 'deck') render(true);
 }
@@ -415,7 +401,16 @@ function progress(s, d) {
   <label class="sel"><span class="vh">Episódio</span><select data-c="pn" data-id="${d.id}" ${p.s ? '' : 'disabled'}>${opt(0, p.n, 'Nenhum')}${list(max).map((x) => opt(x, Math.min(p.n, max), `Episódio ${x}`)).join('')}</select></label></div>
   <p class="dim">${!s.prog ? 'Digam onde vão, e a app conta o que falta.' : n ? (n === 1 ? 'Falta 1 episódio.' : `Faltam ${n} episódios.`) : 'Estão em dia.'}</p>${!s.prog || n ? `<button class="btn" data-a="caught" data-id="${d.id}">${icon('check')}Já vimos tudo o que saiu</button>` : ''}`;
 }
-async function openSettings() {
+// Um endereço com #gosto=tema,tema abre as definições já com uma proposta, para confirmar.
+async function proposed() {
+  const m = /^#gosto=([a-z,]+)$/.exec(location.hash);
+  if (!m || S.gate) return;
+  const t = m[1].split(',').filter((k) => THEMES[k]);
+  history.replaceState(null, '', location.pathname + location.search);
+  if (t.length) { await openSettings(t); sheet.querySelector('.fold').open = true; }
+}
+window.addEventListener('hashchange', proposed);
+async function openSettings(want) {
   openId = null; delete sheet.dataset.d;
   const m = DEMO ? S.meta : await store.getMeta().catch(() => S.meta);
   S.meta = { ...S.meta, ...m };
@@ -423,9 +418,7 @@ async function openSettings() {
   sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="sb top set"><h1>Definições</h1>
   <h2 class="lb">Visual</h2><div class="looks" role="group" aria-label="Visual">${Object.entries(LOOKS).map(([k, [t, c]]) => `<button data-a="look" data-v="${k}" aria-pressed="${look() === k}"><i style="background:${c}"></i>${t}</button>`).join('')}</div>
   <div class="folds">
-  ${me() === HER ? '' : fold('Só nosso', 'Dedicatória e as vossas frases', `<label class="sel" for="ded">Dedicatória para a ${HER}</label><textarea id="ded" rows="9" maxlength="1500">${esc(S.meta.ded || DED)}</textarea><p class="hint">${S.meta.dedOn ? (S.meta.dedSeen ? 'Já foi lida.' : 'Entregue, ainda por ler.') : 'Ninguém a vê até a entregares.'} Aparece uma vez, quando ela abrir a app.</p>
-  <label class="sel" for="phr">As vossas frases, uma por linha</label><textarea id="phr" rows="6">${esc(phrases().join('\n'))}</textarea><p class="hint">Aparecem com a Kiara. Ficam só na vossa base de dados.</p>
-  <div class="acts"><button class="btn" data-a="ours">Guardar</button><button class="btn pri" data-a="ours" data-v="give">Entregar</button></div>`)}
+  ${fold('O vosso gosto', 'Temas que sobem nas sugestões', `<div class="themes" role="group" aria-label="Temas">${Object.entries(THEMES).map(([k, t]) => `<button class="chip" data-a="theme" data-v="${k}" aria-pressed="${(want || S.meta.taste || []).includes(k)}">${t.label}</button>`).join('')}</div><p class="hint">Cada tema sobe um pouco. As vossas avaliações continuam a mandar mais. Fica guardado só na vossa base de dados.</p><button class="btn pri" id="tsave" data-a="taste" ${want ? '' : 'hidden'}>Guardar gosto</button>`)}
   ${fold('Conta', cloud ? esc(S.user?.email || '') : 'Só neste aparelho', cloud ? '<p>A lista é partilhada entre os dois.</p><button class="btn" data-a="logout">Terminar sessão</button>' : '<p>A lista está só neste aparelho, sem partilha.</p>')}
   ${fold('Sobre', `Versão de ${vText(VERSION)}`, `<p id="ver" class="dim">A ver se há uma mais recente</p><p class="dim">Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Onde ver: JustWatch. Dias e horas: <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a> (CC BY-SA). Notas do IMDb e do Rotten Tomatoes: OMDb.</p>${DEMO ? '' : `<details class="keys"><summary>Trocar as chaves do catálogo</summary>${keyForm(m)}</details>`}`)}
   </div></div>`;
@@ -477,12 +470,12 @@ const A = {
   remove(b) { const id = +b.dataset.id, old = S.shows[id]; Promise.resolve(store.del(id)).catch(() => {}); S.ranked = null; toast(`${old.title} saiu da lista`, () => store.put(old)); },
   undo() { undo?.(); undo = null; $('#toast').classList.remove('on'); },
   look(b) { look(b.dataset.v); document.querySelectorAll('.looks button').forEach((x) => x.setAttribute('aria-pressed', x === b)); },
-  ded() { dedication(true); },
-  dedok() { sheet.close(); S.meta.dedSeen = true; Promise.resolve(store.setMeta({ dedSeen: true })).catch(() => {}); },
-  async ours(b) {
-    const ded = $('#ded').value.trim().slice(0, 1500), phrases = $('#phr').value.split('\n').map((x) => x.trim().slice(0, 140)).filter(Boolean).slice(0, 40), give = b.dataset.v === 'give';
-    const m = { ded, phrases, ...(give ? { dedOn: true, dedSeen: false } : {}) };
-    try { await store.setMeta(m); Object.assign(S.meta, m); render(true); toast(give ? `Entregue. A ${HER} vê da próxima vez que abrir` : 'Guardado'); } catch { toast('Não ficou guardado. Tentem outra vez.'); }
+  theme(b) { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); $('#tsave').hidden = false; },
+  async taste() {
+    const t = [...sheet.querySelectorAll('[data-a=theme][aria-pressed=true]')].map((x) => x.dataset.v);
+    try { await store.setMeta({ taste: t }); } catch { toast('Não ficou guardado. Tentem outra vez.'); return; }
+    S.meta.taste = t; S.ranked = null; S.sug = null; S.deck = null; S.seen.clear(); sheet.close();
+    if (S.tab === 'sug') loadSug(true); if (S.tab === 'deck') loadDeck(); toast('Gosto guardado. As próximas sugestões já contam com ele');
   },
   kiara() { kiara(); }, kagain(b) { kiara(+b.dataset.id); },
   kgo(b) { const id = +b.dataset.id, t = known(id).title; sheet.close(); save(id, { status: 'watching' }, `${t} está em "A ver". Bom serão!`); },
@@ -652,7 +645,7 @@ async function start() {
       S.shows = o; first = false;
       if (!ready) return;
       const was = S.gate; S.gate = null;
-      render(!was); if (was || S.tab === 'hoje') loadInfo(); if (was) maybeDed();
+      render(!was); if (was || S.tab === 'hoje') loadInfo(); if (was) proposed();
       toEnglish();
       if (sheet.open && S.cur) { const y = sheet.scrollTop; const t = $('#toast'); document.body.append(t); drawShow(S.cur); sheet.append(t); sheet.scrollTop = y; }
       if (!first && S.tab === 'deck' && !S.deck && !S.deckErr) loadDeck();

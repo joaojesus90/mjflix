@@ -1,11 +1,12 @@
 // Fontes: TMDB (catálogo, plataformas JustWatch), TVmaze (dias e horas), OMDb (IMDb e Rotten Tomatoes).
+import { THEMES, tagsOf } from './themes.js';
 const T = 'https://api.themoviedb.org/3', H = 3600e3;
 let keys = {};
 export const setKeys = (k) => { keys = { ...keys, ...k }; };
 export const hasOmdb = () => !!keys.omdb;
 
 const mem = new Map();
-const PFX = 'oqv:c4:';
+const PFX = 'oqv:c5:';
 try { Object.keys(localStorage).filter((x) => x.startsWith('oqv:c') && !x.startsWith(PFX)).forEach((x) => localStorage.removeItem(x)); } catch { /* ignora */ }
 function cacheGet(k) {
   if (mem.has(k)) { const c = mem.get(k); if (c.t > Date.now()) return c.v; }
@@ -46,7 +47,9 @@ export async function testOmdb(key) {
   if (!r.ok) throw new Error('OMDb ' + r.status);
 }
 
+const ids = (r) => r.genre_ids || (r.genres || []).map((g) => g.id);
 const slim = (r) => ({
+  tags: tagsOf(`${r.name} ${r.overview || ''}`, ids(r)), veto: Object.keys(THEMES).filter((k) => THEMES[k].not?.test(`${r.name} ${r.overview || ''}`)),
   id: r.id, title: r.name, orig: r.original_name, year: +(r.first_air_date || '').slice(0, 4) || null, first: r.first_air_date || null,
   genres: r.genre_ids || (r.genres || []).map((g) => g.id), poster: r.poster_path || null,
   vote: r.vote_average || 0, votes: r.vote_count || 0, pop: r.popularity || 0,
@@ -55,6 +58,12 @@ const many = (j) => (j.results || []).map(slim);
 
 export const search = (q, year) => cached(`s:${q}:${year || ''}`, 24 * H, async () =>
   many(await tmdb('/search/tv', { query: q, ...(year ? { first_air_date_year: year } : {}) })));
+const keyword = (w) => cached('k:' + w, 720 * H, async () => (await tmdb('/search/keyword', { query: w })).results?.find((x) => x.name.toLowerCase() === w)?.id || 0);
+// Séries marcadas no TMDB com as palavras-chave de um tema.
+export async function themed(key, extra = {}) {
+  const t = THEMES[key], k = (await Promise.all(t.words.map((w) => keyword(w).catch(() => 0)))).filter(Boolean);
+  return k.length ? discover({ sort_by: 'popularity.desc', 'vote_count.gte': 40, ...(t.genre ? { with_genres: t.genre } : {}), ...extra, with_keywords: k.join('|') }) : [];
+}
 export const recs = (id) => cached('r:' + id, 72 * H, async () => many(await tmdb(`/tv/${id}/recommendations`)));
 export const trending = () => cached('tr', 12 * H, async () => many(await tmdb('/trending/tv/week')));
 export const discover = (p) => cached('d:' + JSON.stringify(p), 24 * H, async () => many(await tmdb('/discover/tv', { include_adult: 'false', ...p })));

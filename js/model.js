@@ -1,6 +1,7 @@
 // O modelo de gosto: pesos por resposta, proximidade entre séries e géneros, qualidade e novidade.
 import * as api from './api.js';
 import { US } from './seeds.js';
+import { THEMES } from './themes.js';
 
 export const G = { 10759: 'ação', 16: 'animação', 35: 'comédia', 80: 'crime', 99: 'documentário', 18: 'drama', 10751: 'família', 10762: 'infantil', 9648: 'mistério', 10763: 'notícias', 10764: 'reality', 10765: 'ficção científica e fantasia', 10766: 'novela', 10767: 'conversa', 10768: 'guerra e política', 37: 'western' };
 const SKIP = [10762, 10763, 10766, 10767];
@@ -40,7 +41,8 @@ const join = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' e
 const vary = (id, a) => a[id % a.length];
 export function reason(c, d) {
   const src = c.src.sort((a, b) => b.v - a.v).map((x) => x.s), us = src.filter((s) => !s.who), s = us[0] || src[0];
-  const f = d ? fact(d) : '';
+  const f = c.th?.length ? ' ' + THEMES[c.th[0]].why : d ? fact(d) : '';
+  if (!s && c.th?.length) return `Escolhida pelo vosso gosto. ${THEMES[c.th[0]].why}`;
   if (!s) return (c.shared.length ? `Tem ${join(c.shared.map((x) => G[x]))}, que é muito a vossa praia.` : 'Anda toda a gente a ver esta semana.') + f;
   const both = c.genres.filter((g) => G[g] && (s.genres || []).includes(g)).slice(0, 2).map((g) => G[g]);
   const also = both.includes('reality') ? ', também reality' : both.length ? `, também com ${join(both)}` : '';
@@ -65,6 +67,7 @@ export function pitch(c, d) {
   else if (n) o.push(['moon', `${d.seasons > 1 ? `Tem ${d.seasons} temporadas` : `Tem ${n} episódios`}, mas basta um${d.runtime ? ` de ${d.runtime} min` : ''} para saberem se pega.`]);
   if (c.src?.length) o.push(['heart', reason(c)]);
   else if (c.shared?.length) o.push(['heart', `Tem ${join(c.shared.map((x) => G[x]))}, que é a vossa praia.`]);
+  if (c.th?.length && o.length > 2) o.splice(1, 1);
   if (o.length < 3 && d.platforms?.length) o.push(['play', `Está à mão: ${d.platforms[0]}.`]);
   return o.slice(0, 3);
 }
@@ -79,7 +82,7 @@ function fact(d) {
 }
 
 const iso = (d) => d.toISOString().slice(0, 10);
-export async function rank(map, f = {}) {
+export async function rank(map, f = {}, taste = []) {
   const shows = Object.values(map), prof = profile(shows);
   const pos = shows.filter((s) => weight(s) > 0).sort((a, b) => weight(b) - weight(a)).slice(0, 14);
   const pool = new Map();
@@ -106,6 +109,8 @@ export async function rank(map, f = {}) {
     if (len) want.push(api.discover({ ...q, ...lim, 'vote_count.gte': 200, 'vote_average.gte': 7.5 }));
   }
   want.push(api.trending());
+  const hot = taste.filter((k) => THEMES[k] && !(fic && THEMES[k].genre === 10764));
+  const byTheme = await Promise.allSettled(hot.map((k) => api.themed(k, { ...lim, ...(genre && !THEMES[k].genre ? { with_genres: genre } : {}) })));
   const recs = await Promise.allSettled(pos.map((s) => api.recs(s.id)));
   const more = await Promise.allSettled(want);
   const bad = [...recs, ...more].find((x) => x.status === 'rejected');
@@ -113,6 +118,8 @@ export async function rank(map, f = {}) {
   recs.forEach((r, i) => r.value?.forEach((x, n) => add(x, pos[i], weight(pos[i]) / (1 + n * 0.12))));
   more.forEach((r) => r.value?.forEach((x) => add(x)));
 
+  const tag = {};
+  byTheme.forEach((r, i) => r.value?.forEach((x) => { if (!x.veto?.includes(hot[i])) { add(x); (tag[x.id] ||= []).push(hot[i]); } }));
   let list = [...pool.values()].filter((c) => {
     if (real && !isReality(c)) return false;
     if (fic && (isReality(c) || c.genres.includes(99))) return false;
@@ -124,7 +131,9 @@ export async function rank(map, f = {}) {
     const qual = (c.votes * c.vote + 60 * 6.8) / (c.votes + 60);
     const age = c.first ? (Date.now() - new Date(c.first)) / 31536e6 : 20;
     c.shared = c.genres.filter((g) => G[g] && (prof[g] || 0) > 0.05).slice(0, 2);
-    c.score = 1.4 * Math.log1p(c.link) + 2.2 * gs + 0.55 * (qual - 6.8) + (age < 1.5 ? 0.5 : age > 12 ? -0.4 : 0);
+    c.th = hot.filter((k) => tag[c.id]?.includes(k) || c.tags?.includes(k));
+    const th = c.th.length ? 0.9 + 0.25 * Math.min(2, c.th.length - 1) : 0;
+    c.score = th + 1.4 * Math.log1p(c.link) + 2.2 * gs + 0.55 * (qual - 6.8) + (age < 1.5 ? 0.5 : age > 12 ? -0.4 : 0);
   }
   return list.sort((a, b) => b.score - a.score);
 }
@@ -132,6 +141,11 @@ export async function rank(map, f = {}) {
 export async function pick(list, f, skip, n = 5) {
   const len = LENGTHS[f.length], out = [], used = {};
   const rest = list.filter((c) => !skip.has(c.id));
+  // Uma das cinco é escolhida pelo gosto: a melhor que só lá chega por causa de um tema.
+  if (!f.kind && !f.mood) {
+    const i = rest.findIndex((c) => c.th?.length && !c.src.length);
+    if (i > 2) rest.splice(2, 0, rest.splice(i, 1)[0]);
+  }
   const take = async (c) => {
     let d; try { d = await api.full(c.id); } catch (e) { if (e instanceof api.KeyError) throw e; return false; }
     if (len && !(d.runtime >= len.min && d.runtime <= len.max)) return false;
@@ -140,11 +154,13 @@ export async function pick(list, f, skip, n = 5) {
     return true;
   };
   const mixed = !f.kind && !f.mood;
+  // Um tema não ocupa mais de duas das cinco, para as sugestões não ficarem todas iguais.
+  const perTheme = (c) => mixed && c.th?.[0] && out.filter((x) => x.th?.[0] === c.th[0]).length >= 2;
   let tries = 0;
   for (const c of rest) {
     if (out.length >= n || tries > 40) break;
     const o = c.src[0]?.s.id, r = isReality(c);
-    if (o && (used[o] || 0) >= 2) continue;
+    if ((o && (used[o] || 0) >= 2) || perTheme(c)) continue;
     if (mixed && (r ? out.filter(isReality).length >= 2 : out.filter((x) => !isReality(x)).length >= n - 1 && rest.some((x) => isReality(x)))) continue;
     tries++; await take(c);
   }

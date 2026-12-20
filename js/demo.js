@@ -25,6 +25,8 @@ export function answer(url) {
   const u = new URL(url), p = u.pathname.replace('/3', ''), q = u.searchParams;
   if (u.hostname === 'api.themoviedb.org') {
     if (p === '/configuration') return ok({});
+    if (p === '/search/keyword') return ok({ results: [{ id: { eroticism: 901, dating: 902 }[q.get('query')] || 900, name: q.get('query') }] });
+    if (q.get('with_keywords')) return ok({ results: (q.get('with_keywords').includes('901') ? [31] : q.get('with_keywords').includes('902') ? [26] : []).map((i) => sl(by(i))) });
     if (p === '/search/tv') { const s = q.get('query').toLowerCase(); return ok({ results: D.filter((d) => d[1].toLowerCase().includes(s)).map(sl) }); }
     if (p.endsWith('/recommendations')) return ok({ results: (R[p.split('/')[2]] || []).map((i) => sl(by(i))) });
     if (p.startsWith('/discover') || p.startsWith('/trending')) {
