@@ -1,0 +1,41 @@
+// Dados de exemplo: responde no lugar das fontes reais, para ver e testar a app sem chaves.
+const day = (n) => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// id, título, ano, géneros, minutos, plataforma, nota, próximo episódio (dias)
+const D = [
+  [1, 'Below Deck', 2013, [10764], 44, 'hayu', 7.4, 1], [2, "The Devil's Plan", 2023, [10764], 70, 'Netflix', 7.9, 2],
+  [3, 'Below Deck Mediterranean', 2016, [10764], 44, 'hayu', 7.3], [4, 'Below Deck Sailing Yacht', 2020, [10764], 44, 'hayu', 7.2],
+  [5, 'Below Deck Down Under', 2022, [10764], 44, 'hayu', 7.5], [6, 'Below Deck Adventure', 2022, [10764], 44, 'hayu', 6.2],
+  [7, 'Carrie', 2026, [18, 9648], 50, 'Amazon Prime Video', 7], [8, 'Nobody Wants This', 2024, [35], 27, 'Netflix', 7.8],
+  [9, 'American Horror Story', 2011, [18, 9648, 10765], 45, 'Disney Plus', 7.9], [10, 'Dark Matter', 2024, [18, 10765], 55, 'Apple TV', 7.7],
+  [11, 'Shining Girls', 2022, [18, 80, 9648], 50, 'Apple TV', 7.3], [12, 'Ted Lasso', 2020, [35, 18], 45, 'Apple TV', 8.7],
+  [13, 'Silo', 2023, [18, 10765], 50, 'Apple TV', 8.1], [14, 'The Body', 2026, [18, 9648], 55, 'Netflix', 7.3],
+  [15, '12 12 12', 2026, [10759, 80, 18], 52, 'Apple TV', 6.8, 5], [16, 'CIA', 2026, [80, 18, 10759], 43, '', 7, 15],
+  [21, 'Severance', 2022, [18, 9648, 10765], 50, 'Apple TV', 8.6], [22, 'Shrinking', 2023, [35, 18], 33, 'Apple TV', 8],
+  [23, 'Physical: 100', 2023, [10764], 60, 'Netflix', 7.5], [24, 'Slow Horses', 2022, [80, 18], 48, 'Apple TV', 8.2],
+  [25, 'The Haunting of Hill House', 2018, [18, 9648], 57, 'Netflix', 8.5], [26, 'The Traitors', 2023, [10764], 58, '', 8],
+  [27, 'Foundation', 2021, [10765, 18], 60, 'Apple TV', 7.6], [28, 'Dark', 2017, [80, 18, 9648, 10765], 55, 'Netflix', 8.7],
+  [29, 'Hacks', 2021, [35, 18], 32, 'Max', 8.2], [30, 'From', 2022, [9648, 18, 10765], 52, 'Max', 7.8],
+  [31, 'Paradise', 2025, [18, 9648], 50, 'Disney Plus', 7.9], [32, 'The Bear', 2022, [35, 18], 34, 'Disney Plus', 8.5],
+];
+const R = { 13: [21, 27, 28, 30], 10: [28, 21, 27], 11: [24, 25, 28], 12: [22, 32, 29], 8: [22, 29], 9: [25, 30], 14: [31, 30, 25], 1: [26, 23], 2: [23, 26], 7: [25, 31], 15: [24], 16: [24] };
+const by = (id) => D.find((d) => d[0] === +id);
+const sl = (d) => ({ id: d[0], name: d[1], original_name: d[1], first_air_date: d[2] + '-03-01', genre_ids: d[3], poster_path: null, vote_average: d[6], vote_count: 900, popularity: 50 });
+const ok = (v, s = 200) => Promise.resolve(new Response(JSON.stringify(v), { status: s, headers: { 'Content-Type': 'application/json' } }));
+export function answer(url) {
+  const u = new URL(url), p = u.pathname.replace('/3', ''), q = u.searchParams;
+  if (u.hostname === 'api.themoviedb.org') {
+    if (p === '/configuration') return ok({});
+    if (p === '/search/tv') { const s = q.get('query').toLowerCase(); return ok({ results: D.filter((d) => d[1].toLowerCase().includes(s)).map(sl) }); }
+    if (p.endsWith('/recommendations')) return ok({ results: (R[p.split('/')[2]] || []).map((i) => sl(by(i))) });
+    if (p.startsWith('/discover') || p.startsWith('/trending')) {
+      const g = (q.get('with_genres') || '').split('|').filter(Boolean).map(Number);
+      return ok({ results: D.filter((d) => d[0] > 20 && (!g.length || d[3].some((x) => g.includes(x)))).map(sl) });
+    }
+    const d = by(p.split('/')[2]); if (!d) return ok({}, 404);
+    const ep = (n) => ({ season_number: 1, episode_number: 8, name: 'Episódio de exemplo', air_date: day(n), episode_type: d[0] === 15 ? 'finale' : 'standard', runtime: d[4] });
+    return ok({ ...sl(d), genres: d[3].map((id) => ({ id })), genre_ids: undefined, overview: 'Aqui aparece a sinopse verdadeira, vinda do TMDB, quando a app estiver ligada às fontes.', episode_run_time: [d[4]], number_of_seasons: 1, number_of_episodes: 8, status: 'Returning Series', networks: d[5] ? [{ name: d[5] }] : [], external_ids: { imdb_id: 'tt' + d[0] }, 'watch/providers': { results: d[5] ? { PT: { flatrate: [{ provider_name: d[5] }] } } : {} }, next_episode_to_air: d[7] ? ep(d[7]) : null, last_episode_to_air: ep(-5) });
+  }
+  if (u.hostname === 'www.omdbapi.com') { const d = by((q.get('i') || '').slice(2)); return ok({ imdbRating: d ? String(d[6]) : 'N/A', Ratings: d && d[0] % 2 ? [{ Source: 'Rotten Tomatoes', Value: '90%' }] : [] }); }
+  return ok({}, 404);
+}
+export function install() { const real = window.fetch; window.fetch = (u, o) => (/themoviedb|omdbapi|tvmaze/.test(String(u)) ? answer(String(u)) : real(u, o)); }

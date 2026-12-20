@@ -1,0 +1,353 @@
+import { firebaseConfig } from '../config.js';
+import { SEEDS } from './seeds.js';
+import { localStore, cloudSession } from './store.js';
+import * as api from './api.js';
+import { rank, pick, MOODS, LENGTHS, G } from './model.js';
+import { icon } from './icons.js';
+import { install } from './demo.js';
+
+const DEMO = window.OQV_DEMO || new URLSearchParams(location.search).has('demo');
+if (DEMO) install();
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const app = $('#app'), sheet = $('#sheet');
+const S = {
+  tab: 'hoje', shows: {}, info: {}, user: null, gate: 'a-carregar', msg: '', f: {}, sug: null, sugErr: null, seen: new Set(), ranked: null,
+  deck: null, deckErr: null, deckSkip: new Set(), step: 'base', list: 'watching', find: null, q: '',
+};
+let store, session, busy = 0, findBusy = 0;
+
+/* ---------- formatos ---------- */
+const num = (n) => Number(n).toLocaleString('pt-PT', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const d0 = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d; };
+const inDays = (t) => Math.round((d0(t) - d0(Date.now())) / 864e5);
+const dayName = (t) => { const n = inDays(t); if (n === 0) return 'Hoje'; if (n === 1) return 'Amanhã'; const s = new Date(t).toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' }); return s[0].toUpperCase() + s.slice(1); };
+const shortDay = (t) => new Date(t).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' });
+const hour = (t) => new Date(t).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+const epCode = (e) => `T${e.s} E${e.n}`;
+const hue = (s) => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 6;
+const REACT = { 3: ['heart', 'Adorámos', 'love'], 2: ['ok', 'Vimos, foi ok', 'fine'], 1: ['down', 'Não gostámos', 'bad'] };
+const DAYS = { Monday: 'segunda', Tuesday: 'terça', Wednesday: 'quarta', Thursday: 'quinta', Friday: 'sexta', Saturday: 'sábado', Sunday: 'domingo' };
+
+/* ---------- peças ---------- */
+function poster(s, w = 'w500', eager) {
+  const u = api.img(s.poster, w);
+  return `<span class="poster h${hue(s.title)}"><span class="pt" style="font-size:${Math.min(15, 138 / Math.max(...String(s.title).split(/\s+/).map((x) => x.length))).toFixed(1)}cqw">${esc(s.title)}</span>${u ? `<img src="${u}" alt="" ${eager ? '' : 'loading="lazy"'} decoding="async">` : ''}</span>`;
+}
+const score = (r, s) => {
+  const o = [];
+  if (r?.imdb) o.push(`<span class="rt"><b>IMDb</b> ${num(r.imdb)}</span>`);
+  if (r?.rt) o.push(`<span class="rt"><b>Rotten</b> ${esc(r.rt)}</span>`);
+  if (!r?.imdb && s?.vote) o.push(`<span class="rt"><b>TMDB</b> ${num(s.vote)}</span>`);
+  return o.join('');
+};
+const where = (d) => d.platforms?.length ? esc(d.platforms.slice(0, 2).join(', ')) : 'Sem streaming conhecido em Portugal';
+const pending = () => Object.values(S.shows).filter((s) => s.status === 'seen' && !s.rating).sort((a, b) => a.at - b.at);
+const by = (st) => Object.values(S.shows).filter((s) => s.status === st).sort((a, b) => b.at - a.at);
+const errBox = (e, act) => `<div class="empty"><h2>${e instanceof api.KeyError ? 'A chave do TMDB deixou de funcionar' : 'Não conseguimos falar com o catálogo'}</h2><p>${e instanceof api.KeyError ? 'Abram as definições e colem uma chave nova.' : 'Vejam se têm internet e tentem outra vez. A vossa lista está guardada.'}</p><button class="btn pri" data-a="${e instanceof api.KeyError ? 'settings' : act}">${e instanceof api.KeyError ? 'Abrir definições' : 'Tentar outra vez'}</button></div>`;
+
+/* ---------- ecrãs ---------- */
+function vHoje() {
+  const act = [...by('watching'), ...by('want')], rows = [], rest = [];
+  let wait = 0;
+  for (const s of act) {
+    const d = S.info[s.id];
+    if (d === undefined) { wait++; continue; }
+    if (d?.ep && inDays(d.ep.when) >= 0 && inDays(d.ep.when) < 7) rows.push({ s, d }); else if (s.status === 'watching') rest.push({ s, d });
+  }
+  rows.sort((a, b) => a.d.ep.when - b.d.ep.when);
+  const days = {};
+  rows.forEach((r) => { (days[+d0(r.d.ep.when)] ||= []).push(r); });
+  const p = pending().length, want = by('want');
+  return `${p ? `<button class="ask" data-a="tab" data-v="deck">${icon('deck')}<span><b>O que acharam de ${p} ${p === 1 ? 'série' : 'séries'}?</b> Um toque em cada uma, e as sugestões ficam mais certeiras.</span>${icon('next')}</button>` : ''}
+  <h1>Esta semana</h1>
+  ${Object.entries(days).map(([t, rs]) => `<section class="day"><h2>${dayName(+t)}</h2>${rs.map(({ s, d }) => `
+    <button class="ep" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<span class="epx"><b class="ept">${esc(s.title)}</b>
+    <span>${epCode(d.ep)}${d.ep.name ? ', ' + esc(d.ep.name) : ''}</span>
+    <span class="dim">${d.ep.timed ? hour(d.ep.when) + ', ' : ''}${esc(d.platforms[0] || d.airing?.channel || d.networks[0] || 'canal por confirmar')}</span>
+    <span class="tags">${d.ep.type === 'finale' ? '<i class="tag fin">Último da temporada</i>' : ''}${s.status === 'want' ? '<i class="tag">Querem ver</i>' : ''}</span></span></button>`).join('')}</section>`).join('')}
+  ${wait ? '<div class="sk ep"></div><div class="sk ep"></div>' : !rows.length ? `<p class="lead">Nenhuma das vossas séries tem episódio novo nos próximos 7 dias. Boa altura para começar outra.</p>` : ''}
+  ${rest.length ? `<section><h2 class="sec">Também estão a ver</h2>${rest.map(({ s, d }) => `<button class="row" data-a="open" data-id="${s.id}">${poster(s, 'w185')}<span><b>${esc(s.title)}</b><span class="dim">${nextLine(d)}</span></span></button>`).join('')}</section>` : ''}
+  ${want.length ? `<section><h2 class="sec">À vossa espera</h2><div class="shelf">${want.map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s)}<b>${esc(s.title)}</b></button>`).join('')}</div></section>` : ''}
+  <button class="btn pri wide" data-a="tab" data-v="sug">${icon('spark')}Sugerir a próxima série</button>`;
+}
+function nextLine(d) {
+  if (!d) return 'Sem informação de momento';
+  if (d.ep && inDays(d.ep.when) >= 0) return `Volta a ${shortDay(d.ep.when)}`;
+  if (d.status === 'Ended' || d.status === 'Canceled') return 'Terminou, podem ver tudo seguido';
+  if (d.last?.date) return `Último episódio a ${shortDay(d.last.date + 'T00:00')}, sem data para o próximo`;
+  return 'Sem data para o próximo episódio';
+}
+const chip = (g, v, label) => `<button class="chip" data-a="filter" data-g="${g}" data-v="${v}" aria-pressed="${S.f[g] === v}">${label}</button>`;
+function vSug() {
+  return `<h1>O que vemos a seguir?</h1>
+  <div class="chips" role="group" aria-label="Filtros">${chip('kind', 'ficcao', 'Ficção')}${chip('kind', 'reality', 'Reality e concursos')}<i></i>${Object.entries(MOODS).map(([k, m]) => chip('mood', k, m.label)).join('')}<i></i>${Object.entries(LENGTHS).map(([k, m]) => chip('length', k, m.label)).join('')}</div>
+  ${S.sugErr ? errBox(S.sugErr, 'resug') : !S.sug ? '<div class="car" aria-busy="true" aria-label="A escolher sugestões"><div class="sk card"></div><div class="sk card"></div></div>'
+    : !S.sug.length ? `<div class="empty"><h2>Já não há mais com estes filtros</h2><p>Tirem um filtro, ou voltem a ver as que já passaram.</p><button class="btn pri" data-a="resetf">Limpar filtros</button></div>`
+    : `<div class="car">${S.sug.map(sugCard).join('')}</div><button class="btn wide" data-a="more">${icon('refresh')}Mostrar outras 5</button>`}`;
+}
+function sugCard(c) {
+  const st = S.shows[c.id];
+  return `<article class="card" data-card="${c.id}"><button class="pb" data-a="open" data-id="${c.id}" aria-label="Ver detalhes de ${esc(c.title)}">${poster(c, 'w500', 1)}</button>
+  <h2>${esc(c.title)}</h2><p class="meta">${[c.year, c.runtime && c.runtime + ' min', where(c)].filter(Boolean).join(', ')}</p><p class="rts">${score(c.rating, c)}</p>
+  <p class="why">${esc(c.why)}</p>
+  ${st ? `<p class="done">${icon('check')}${st.status === 'want' ? 'Na lista para ver' : st.status === 'no' ? 'Não voltamos a sugerir' : 'Nas vistas'}</p>`
+    : S.asking === c.id ? `<div class="acts three">${[3, 2, 1].map((r) => react(c.id, r, 'sugrate')).join('')}</div>`
+    : `<button class="btn pri" data-a="mark" data-id="${c.id}" data-v="want">${icon('plus')}Quero ver</button><div class="acts"><button class="btn" data-a="ask" data-id="${c.id}">${icon('check')}Já vimos</button><button class="btn" data-a="mark" data-id="${c.id}" data-v="no">${icon('x')}Não interessa</button></div>`}
+  </article>`;
+}
+const react = (id, r, a, on) => `<button class="btn re ${REACT[r][2]}" data-a="${a}" data-id="${id}" data-v="${r}" ${on !== undefined ? `aria-pressed="${on}"` : ''}>${icon(REACT[r][0])}<span>${REACT[r][1]}</span></button>`;
+function deckNow() { return pending().find((s) => !S.deckSkip.has(s.id)) || (S.deck || []).find((s) => !S.shows[s.id] && !S.deckSkip.has(s.id)); }
+function vDeck() {
+  const c = deckNow(), mine = c && S.shows[c.id], left = pending().length;
+  if (S.deckErr && !c) return `<h1>Já viram esta?</h1>${errBox(S.deckErr, 'redeck')}`;
+  if (!c) return `<h1>Já viram esta?</h1>${S.deck ? `<div class="empty"><h2>Por agora é tudo</h2><p>Já temos muito por onde escolher. Vejam o que sugerimos.</p><button class="btn pri" data-a="tab" data-v="sug">Ver sugestões</button></div>` : '<div class="sk big"></div>'}`;
+  return `<div class="deck"><h1>${mine ? 'O que acharam?' : 'Já viram esta?'}</h1>
+  <button class="pb bigp" data-a="open" data-id="${c.id}" aria-label="Ver detalhes de ${esc(c.title)}">${poster(c, 'w500', 1)}</button>
+  <p class="dt"><b>${esc(c.title)}</b>${c.year ? `<span class="dim"> ${c.year}</span>` : ''}</p>
+  ${S.step === 'unseen' && !mine ? `<div class="acts"><button class="btn pri" data-a="dmark" data-id="${c.id}" data-v="want">${icon('plus')}Quero ver</button><button class="btn" data-a="dmark" data-id="${c.id}" data-v="no">${icon('x')}Não interessa</button></div><button class="lnk" data-a="step" data-v="base">${icon('back')}Afinal já vimos</button>`
+    : `<div class="acts">${react(c.id, 3, 'rate')}${react(c.id, 2, 'rate')}${react(c.id, 1, 'rate')}${mine ? `<button class="btn re" data-a="skip" data-id="${c.id}">${icon('next')}<span>Decidir depois</span></button>` : `<button class="btn re" data-a="step" data-v="unseen">${icon('unseen')}<span>Não vimos</span></button>`}</div>`}
+  ${mine ? `<p class="dim ctr">${left === 1 ? 'Última da vossa lista' : `Faltam ${left} da vossa lista`}</p>` : ''}</div>`;
+}
+function vLista() {
+  const seg = [['watching', 'A ver'], ['want', 'Para ver'], ['seen', 'Vistas']];
+  const l = S.list === 'seen' ? by('seen').sort((a, b) => (b.rating || 0) - (a.rating || 0)) : by(S.list);
+  const empty = { watching: ['Não estão a ver nada', 'Quando começarem uma série, marquem "A ver" e os episódios aparecem em Hoje.'], want: ['Lista por estrear', 'Toquem em "Quero ver" numa sugestão e ela fica aqui guardada.'], seen: ['Ainda sem vistas', 'Respondam em "Já viram?" e as vossas séries aparecem aqui.'] }[S.list];
+  return `<h1>A nossa lista</h1>
+  <label class="find">${icon('search')}<input id="q" type="search" placeholder="Procurar uma série para juntar" value="${esc(S.q)}" autocomplete="off" enterkeyhint="search" aria-label="Procurar uma série para juntar"></label>
+  <div id="found">${vFound()}</div>
+  <div id="mine" ${S.q.trim().length > 1 ? 'hidden' : ''}><div class="seg" role="group" aria-label="Lista">${seg.map(([k, t]) => `<button data-a="list" data-v="${k}" aria-pressed="${S.list === k}">${t} <span>${by(k).length}</span></button>`).join('')}</div>
+  ${l.length ? `<div class="grid">${l.map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<b>${esc(s.title)}</b>${s.rating ? `<span class="mk ${REACT[s.rating][2]}">${icon(REACT[s.rating][0])}${REACT[s.rating][1]}</span>` : s.status === 'seen' ? '<span class="mk">Por avaliar</span>' : ''}</button>`).join('')}</div>` : `<div class="empty"><h2>${empty[0]}</h2><p>${empty[1]}</p></div>`}</div>`;
+}
+function vFound() {
+  if (S.q.trim().length < 2) return '';
+  if (S.find instanceof Error) return '<p class="lead">A procura falhou. Vejam a ligação e escrevam outra vez.</p>';
+  if (!S.find) return '<div class="sk row"></div><div class="sk row"></div>';
+  if (!S.find.length) return `<p class="lead">Nada com o nome "${esc(S.q)}". Experimentem o título original.</p>`;
+  return S.find.slice(0, 8).map((s) => `<button class="row" data-a="open" data-id="${s.id}">${poster(s, 'w185')}<span><b>${esc(s.title)}</b><span class="dim">${[s.year, S.shows[s.id] && 'já na lista'].filter(Boolean).join(', ')}</span></span></button>`).join('');
+}
+const TABS = [['hoje', 'home', 'Hoje', vHoje], ['sug', 'spark', 'Sugestões', vSug], ['deck', 'deck', 'Já viram?', vDeck], ['lista', 'list', 'Lista', vLista]];
+
+/* ---------- entrada ---------- */
+function vGate() {
+  const brand = '<p class="mark">O Que Vemos?</p>';
+  if (S.gate === 'login') return `<main class="gate">${brand}<h1>Sofá pronto?</h1><p>Entrem com a vossa conta Google. A lista é a mesma nos dois telemóveis.</p>${S.msg ? `<p class="err" role="alert">${esc(S.msg)}</p>` : ''}<button class="btn pri wide" data-a="login">Entrar com o Google</button></main>`;
+  if (S.gate === 'sem-acesso') return `<main class="gate">${brand}<h1>Esta conta não tem acesso</h1><p>${esc(S.user?.email || '')} não está na lista de emails autorizados nas regras do Firestore.</p><button class="btn pri wide" data-a="logout">Usar outra conta</button></main>`;
+  if (S.gate === 'erro') return `<main class="gate">${brand}<h1>Não foi possível abrir</h1><p>${esc(S.msg)}</p><button class="btn pri wide" data-a="reload">Tentar outra vez</button></main>`;
+  if (S.gate === 'chaves') return `<main class="gate">${brand}<h1>Ligar o catálogo</h1><p>Só é preciso fazer isto uma vez. As chaves ficam ${store.kind === 'cloud' ? 'guardadas na vossa base de dados, atrás do login' : 'só neste telemóvel'}.</p>${keyForm()}</main>`;
+  return `<main class="gate">${brand}<p>${esc(S.msg || 'A abrir a vossa lista')}</p></main>`;
+}
+const keyForm = (m = {}) => `<form id="keys"><label>Chave do TMDB<input name="tmdb" required autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(m.tmdb)}"></label><p class="hint">Catálogo, cartazes e plataformas. <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">Pedir no TMDB</a></p>
+<label>Chave do OMDb (opcional)<input name="omdb" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(m.omdb)}"></label><p class="hint">Notas do IMDb e do Rotten Tomatoes. <a href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noopener">Pedir no OMDb</a></p>
+<p class="err" id="kerr" role="alert"></p><button class="btn pri wide">Guardar chaves</button></form>`;
+
+function render(keep) {
+  if (S.gate) { app.innerHTML = vGate(); return; }
+  const y = scrollY, car = $('.car')?.scrollLeft, chips = $('.chips')?.scrollLeft;
+  const foc = document.activeElement?.id === 'q';
+  app.innerHTML = `<header><span class="mark">O Que Vemos?</span><button class="ib" data-a="settings" aria-label="Definições">${icon('gear')}</button></header>
+  ${DEMO ? '<p class="demo">Exemplo com dados ilustrativos</p>' : ''}<main class="v-${S.tab}">${TABS.find((t) => t[0] === S.tab)[3]()}</main>
+  <nav aria-label="Principal">${TABS.map(([k, i, t]) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(i)}<span>${t}</span>${k === 'deck' && pending().length ? `<em aria-label="${pending().length} por avaliar">${pending().length}</em>` : ''}</button>`).join('')}</nav>`;
+  scrollTo(0, keep ? y : 0);
+  if (keep && car && $('.car')) $('.car').scrollLeft = car;
+  if (keep && chips && $('.chips')) $('.chips').scrollLeft = chips;
+  if (foc) { const q = $('#q'); q?.focus(); q?.setSelectionRange(q.value.length, q.value.length); }
+}
+document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.target.remove(); }, true);
+
+/* ---------- dados ---------- */
+async function loadInfo() {
+  for (const s of [...by('watching'), ...by('want')]) {
+    if (S.info[s.id] !== undefined) continue;
+    try { S.info[s.id] = await api.full(s.id); } catch { S.info[s.id] = null; }
+    if (S.tab === 'hoje' && !S.gate) render(true);
+  }
+}
+async function loadSug(fresh) {
+  const me = ++busy;
+  S.sug = null; S.sugErr = null; S.asking = null;
+  if (fresh) S.ranked = null;
+  if (S.tab === 'sug') render(true);
+  try {
+    S.ranked ||= await rank(S.shows, S.f);
+    const r = await pick(S.ranked, S.f, new Set([...S.seen, ...Object.keys(S.shows).map(Number)]));
+    if (me !== busy) return;
+    S.sug = r; r.forEach((x) => S.seen.add(x.id));
+  } catch (e) { if (me !== busy) return; S.sugErr = e; }
+  if (S.tab === 'sug') render(true);
+}
+async function loadDeck() {
+  S.deckErr = null;
+  try {
+    // Séries muito vistas perto do vosso gosto: são as que mais provavelmente já conhecem.
+    S.deck = (await rank(S.shows)).filter((c) => c.votes > 150).sort((a, b) => (b.score + Math.log10(b.votes + 1)) - (a.score + Math.log10(a.votes + 1))).slice(0, 60);
+  } catch (e) { S.deckErr = e; }
+  if (S.tab === 'deck') render(true);
+}
+const known = (id) => S.shows[id] || S.info[id] || S.sug?.find((x) => x.id === id) || S.deck?.find((x) => x.id === id) || (Array.isArray(S.find) && S.find.find((x) => x.id === id));
+let toastT, undo;
+function toast(t, fn, ms = 5000) {
+  undo = fn; clearTimeout(toastT);
+  $('#toast').innerHTML = `<span>${esc(t)}</span>${fn ? `<button data-a="undo">${icon('undo')}Anular</button>` : ''}`;
+  $('#toast').classList.add('on');
+  // Dentro de um <dialog> aberto, o aviso tem de estar na mesma camada para se ver.
+  (sheet.open ? sheet : document.body).append($('#toast'));
+  toastT = setTimeout(() => $('#toast').classList.remove('on'), ms);
+}
+function save(id, patch, text) {
+  const old = S.shows[id], k = known(id);
+  if (!k) return;
+  const s = { id, title: k.title, year: k.year ?? null, poster: k.poster ?? null, genres: k.genres || [], status: 'seen', rating: null, at: Date.now(), ...(old || {}), ...patch };
+  if (patch.status && old?.status !== patch.status) s.at = Date.now();
+  S.ranked = null;
+  Promise.resolve(store.put(s)).catch(() => toast('Não ficou guardado. Tentem outra vez.'));
+  if (text) toast(text, () => { Promise.resolve(old ? store.put(old) : store.del(id)).catch(() => {}); S.deckSkip.delete(id); S.ranked = null; });
+}
+const TXT = { want: 'ficou na lista para ver', no: 'não volta a aparecer', watching: 'está em "A ver"', seen: 'está nas vistas' };
+
+/* ---------- detalhe ---------- */
+let openId = null;
+async function openShow(id) {
+  openId = id;
+  sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="sk big"></div>`;
+  if (!sheet.open) sheet.showModal();
+  let d; try { d = await api.full(id); } catch { d = null; }
+  if (openId !== id) return;
+  if (d) { if (S.shows[id]) S.info[id] = d; drawShow(d); } else sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="empty"><h2>Não abriu</h2><p>Vejam a ligação e tentem outra vez.</p><button class="btn pri" data-a="open" data-id="${id}">Tentar outra vez</button></div>`;
+}
+function drawShow(d) {
+  const s = S.shows[d.id], a = d.airing, u = api.img(d.poster, 'w780');
+  sheet.dataset.d = d.id; S.cur = d;
+  const dd = (t, v) => (v ? `<div><dt>${t}</dt><dd>${v}</dd></div>` : '');
+  const ep = d.ep && inDays(d.ep.when) >= 0 ? `${dayName(d.ep.when)}${d.ep.timed ? ' às ' + hour(d.ep.when) : ''}<br>${epCode(d.ep)}${d.ep.name ? ', ' + esc(d.ep.name) : ''}${d.ep.type === 'finale' ? '<br>Último da temporada' : ''}` : esc(nextLine(d));
+  const st = [['want', 'Quero ver'], ['watching', 'A ver'], ['seen', 'Vista']];
+  sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button>
+  <div class="hero">${poster({ title: d.title, poster: u ? d.poster : null }, 'w780', 1)}</div>
+  <div class="sb"><h1>${esc(d.title)}</h1><p class="meta">${[d.year, d.seasons && `${d.seasons} ${d.seasons === 1 ? 'temporada' : 'temporadas'}`, d.runtime && d.runtime + ' min', d.genres.map((g) => G[g]).filter(Boolean).slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</p>
+  <p class="rts">${score(d.rating, d)}</p>
+  <div class="seg" role="group" aria-label="Estado">${st.map(([k, t]) => `<button data-a="status" data-id="${d.id}" data-v="${k}" aria-pressed="${s?.status === k}">${t}</button>`).join('')}</div>
+  ${s?.status === 'seen' || s?.status === 'watching' ? `<div class="acts three">${[3, 2, 1].map((r) => react(d.id, r, 'srate', s.rating === r)).join('')}</div>` : ''}
+  <dl>${dd('Próximo episódio', ep)}${dd('Onde ver em Portugal', d.platforms.length ? esc(d.platforms.join(', ')) : 'Sem streaming conhecido' + (d.buy.length ? '. Comprar ou alugar: ' + esc(d.buy.slice(0, 3).join(', ')) : ''))}
+  ${dd('Canal de origem', esc(a?.channel ? a.channel + (a.country ? ` (${a.country})` : '') : d.networks[0] || ''))}${dd('Dia habitual', a?.days?.length ? esc(a.days.map((x) => DAYS[x] || x).join(', ')) + (a.country ? ', no país de origem' : '') : '')}</dl>
+  ${d.overview ? `<p class="ov">${esc(d.overview)}</p>` : ''}
+  ${d.imdb && !DEMO ? `<a class="lnk" href="https://www.imdb.com/title/${encodeURIComponent(d.imdb)}/" target="_blank" rel="noopener">${icon('ext')}Abrir no IMDb</a>` : ''}
+  ${s ? `<button class="lnk" data-a="remove" data-id="${d.id}">${icon('trash')}Tirar da nossa lista</button>` : ''}</div>`;
+}
+async function openSettings() {
+  openId = null; delete sheet.dataset.d;
+  const m = DEMO ? {} : await store.getMeta().catch(() => ({}));
+  sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="sb top"><h1>Definições</h1>
+  <p>${store.kind === 'cloud' ? `Sessão de ${esc(S.user?.email)}. A lista é partilhada entre os dois.` : 'Modo local: a lista está só neste telemóvel. Para a partilhar, falta ligar o Firebase.'}</p>
+  ${DEMO ? '' : `<h2 class="sec">Chaves</h2>${keyForm(m)}`}
+  ${store.kind === 'cloud' ? '<button class="btn wide" data-a="logout">Terminar sessão</button>' : ''}
+  <h2 class="sec">De onde vêm os dados</h2><p class="dim">Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Onde ver: JustWatch. Dias e horas: <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a> (CC BY-SA). Notas do IMDb e do Rotten Tomatoes: OMDb.</p></div>`;
+  if (!sheet.open) sheet.showModal();
+}
+
+/* ---------- ações ---------- */
+function leave(sel, fn) {
+  const el = $(sel);
+  if (!el || matchMedia('(prefers-reduced-motion:reduce)').matches) return fn();
+  el.classList.add('out'); setTimeout(fn, 190);
+}
+const A = {
+  tab(b) { S.tab = b.dataset.v; S.step = 'base'; render(); if (S.tab === 'sug' && !S.sug) loadSug(); if (S.tab === 'deck' && !S.deck) loadDeck(); if (S.tab === 'hoje') loadInfo(); },
+  filter(b) { const { g, v } = b.dataset; S.f = { ...S.f, [g]: S.f[g] === v ? undefined : v }; S.seen.clear(); loadSug(true); },
+  resetf() { S.f = {}; S.seen.clear(); loadSug(true); },
+  more() { loadSug(); }, resug() { loadSug(true); }, redeck() { loadDeck(); },
+  list(b) { S.list = b.dataset.v; render(true); },
+  step(b) { S.step = b.dataset.v; render(true); },
+  ask(b) { S.asking = +b.dataset.id; render(true); },
+  mark(b) { const id = +b.dataset.id; save(id, { status: b.dataset.v, rating: null }, `${known(id).title} ${TXT[b.dataset.v]}`); },
+  sugrate(b) { const id = +b.dataset.id; S.asking = null; save(id, { status: 'seen', rating: +b.dataset.v }, `${known(id).title}: ${REACT[b.dataset.v][1].toLowerCase()}`); },
+  rate(b) { const id = +b.dataset.id, t = known(id).title; leave('.bigp', () => { S.step = 'base'; save(id, { status: 'seen', rating: +b.dataset.v }, `${t}: ${REACT[b.dataset.v][1].toLowerCase()}`); setTimeout(() => { if (!pending().length && !S.deckFresh) { S.deckFresh = true; loadDeck(); } }, 300); }); },
+  dmark(b) { const id = +b.dataset.id, t = known(id).title; leave('.bigp', () => { S.step = 'base'; save(id, { status: b.dataset.v, rating: null }, `${t} ${TXT[b.dataset.v]}`); }); },
+  skip(b) { S.deckSkip.add(+b.dataset.id); render(true); },
+  open(b) { openShow(+b.dataset.id); },
+  status(b) { const id = +b.dataset.id; save(id, { status: b.dataset.v }, `${S.cur.title} ${TXT[b.dataset.v]}`); },
+  srate(b) { const id = +b.dataset.id, r = +b.dataset.v; save(id, { rating: S.shows[id]?.rating === r ? null : r }); },
+  remove(b) { const id = +b.dataset.id, old = S.shows[id]; Promise.resolve(store.del(id)).catch(() => {}); S.ranked = null; toast(`${old.title} saiu da lista`, () => store.put(old)); },
+  undo() { undo?.(); undo = null; $('#toast').classList.remove('on'); },
+  close() { sheet.close(); }, settings() { openSettings(); }, reload() { location.reload(); },
+  async login() { try { S.msg = ''; await session.login(); } catch (e) { S.msg = e.code === 'auth/popup-blocked' ? 'O telemóvel bloqueou a janela do Google. Permitam janelas e tentem outra vez.' : e.code === 'auth/unauthorized-domain' ? 'Falta autorizar este endereço no Firebase, em Authentication, Settings, Authorized domains.' : 'A entrada não terminou. Tentem outra vez.'; render(); } },
+  async logout() { if (sheet.open) sheet.close(); await session.logout(); },
+};
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a]?.(b); else if (e.target === sheet) sheet.close(); });
+sheet.addEventListener('close', () => { openId = null; S.cur = null; document.body.append($('#toast')); });
+let typeT;
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'q') return;
+  S.q = e.target.value; S.find = null; clearTimeout(typeT);
+  const draw = () => { if ($('#found')) { $('#found').innerHTML = vFound(); $('#mine').hidden = S.q.trim().length > 1; } };
+  draw();
+  if (S.q.trim().length < 2) return;
+  typeT = setTimeout(async () => { const me = ++findBusy; let r; try { r = await api.search(S.q.trim()); } catch (x) { r = x; } if (me === findBusy) { S.find = r; draw(); } }, 300);
+});
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'keys') return;
+  e.preventDefault();
+  const f = new FormData(e.target), tmdb = f.get('tmdb').trim(), omdb = f.get('omdb').trim(), b = e.target.querySelector('button'), err = $('#kerr');
+  b.disabled = true; b.textContent = 'A confirmar'; err.textContent = '';
+  try {
+    await api.testTmdb(tmdb); if (omdb) await api.testOmdb(omdb);
+    await store.setMeta({ tmdb, omdb }); api.setKeys({ tmdb, omdb });
+    if (S.gate) return start();
+    sheet.close(); S.info = {}; S.sug = null; S.sugErr = null; S.deck = null; render(); loadInfo(); if (S.tab === 'sug') loadSug(true); if (S.tab === 'deck') loadDeck(); toast('Chaves guardadas');
+  } catch (x) {
+    err.textContent = x instanceof api.KeyError ? (x.message === 'omdb' ? 'O OMDb não aceitou a chave. Confirmem o email de ativação que eles enviam.' : 'O TMDB não aceitou a chave. Copiem-na outra vez, sem espaços.') : 'Não foi possível confirmar. Vejam a ligação e tentem outra vez.';
+    b.disabled = false; b.textContent = 'Guardar chaves';
+  }
+});
+
+/* ---------- arranque ---------- */
+async function seed(have) {
+  let n = 0, miss = [];
+  for (const [title, year, status] of SEEDS) {
+    S.msg = `A juntar as vossas séries, ${++n} de ${SEEDS.length}`; render();
+    const r = (await api.search(title, year)).concat(await api.search(title).catch(() => []));
+    const norm = (t) => (t || '').toLowerCase().replace(/[^a-z0-9]/g, ''), eq = r.filter((x) => [x.title, x.orig].some((t) => norm(t) === norm(title)));
+    // Só aceita nome igual e ano próximo: mais vale faltar uma do que entrar a errada.
+    const s = eq.find((x) => x.year === year) || eq.find((x) => x.year && Math.abs(x.year - year) <= 1);
+    if (!s) { miss.push(title); continue; }
+    if (!have[s.id]) await store.put({ id: s.id, title: s.title, year: s.year, poster: s.poster, genres: s.genres, status, rating: null, at: Date.now() + n });
+  }
+  await store.setMeta({ seeded: true });
+  return miss;
+}
+async function start() {
+  S.gate = 'a-carregar'; S.msg = ''; render();
+  try {
+    let m = await store.getMeta();
+    if (store.kind === 'cloud') {
+      // Passa para a base de dados partilhada o que já estava marcado neste telemóvel.
+      const l = localStore(), lm = await l.getMeta();
+      if (!m.tmdb && lm.tmdb) { await store.setMeta({ tmdb: lm.tmdb, omdb: lm.omdb || '' }); m = { ...m, tmdb: lm.tmdb, omdb: lm.omdb }; }
+      if (!m.seeded && lm.seeded) { let o = {}; l.watch((x) => { o = x; }); await Promise.all(Object.values(o).map((s) => store.put(s))); await store.setMeta({ seeded: true }); m.seeded = true; }
+    }
+    if (DEMO) m.tmdb = 'demo', m.omdb = 'demo';
+    if (!m.tmdb) { S.gate = 'chaves'; render(); return; }
+    api.setKeys({ tmdb: m.tmdb, omdb: m.omdb });
+    let first = true, ready = !!m.seeded;
+    const changed = (o) => {
+      S.shows = o; first = false;
+      if (!ready) return;
+      const was = S.gate; S.gate = null;
+      render(!was); if (was || S.tab === 'hoje') loadInfo();
+      if (sheet.open && S.cur) { const y = sheet.scrollTop; const t = $('#toast'); document.body.append(t); drawShow(S.cur); sheet.append(t); sheet.scrollTop = y; }
+      if (!first && S.tab === 'deck' && !S.deck && !S.deckErr) loadDeck();
+    };
+    store.watch(changed, (e) => { S.gate = e.code === 'permission-denied' ? 'sem-acesso' : 'erro'; S.msg = 'A base de dados não respondeu.'; render(); });
+    if (!ready) { const miss = await seed(S.shows); ready = true; changed(S.shows); if (miss.length) toast(`Não encontrámos: ${miss.join(', ')}. Juntem em Lista.`, null, 15000); }
+  } catch (e) {
+    S.gate = e.code === 'permission-denied' ? 'sem-acesso' : e instanceof api.KeyError ? 'chaves' : 'erro';
+    S.msg = 'Vejam a ligação à internet e tentem outra vez.'; render();
+  }
+}
+(async () => {
+  render();
+  if (!firebaseConfig || DEMO) { store = localStore(DEMO ? 'demo:' : ''); return start(); }
+  try {
+    session = await cloudSession(firebaseConfig, (u) => { S.user = u; S.shows = {}; if (u) start(); else { S.gate = 'login'; render(); } });
+    store = session.store;
+  } catch { S.gate = 'erro'; S.msg = 'O bloco em config.js parece incompleto.'; render(); }
+})();
