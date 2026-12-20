@@ -18,7 +18,7 @@ const SOLO = 0.4;
 const PART = 0.6;
 export const weight = (s) => base(s) * (s.who ? SOLO : 1) * (s.part ? PART : 1);
 function base(s) {
-  if (s.status === 'unsure') return 0;
+  if (s.status === 'unsure' || s.status === 'later') return 0;
   if (s.status === 'no') return -1;
   if (s.status === 'watching') return 2;
   if (s.status === 'want') return 1.2;
@@ -56,6 +56,17 @@ export function reason(c, d) {
   if (s.status === 'watching') return vary(c.id, [`Para os dias em que não há ${s.title}${also}.`, `Faz boa companhia a ${s.title}${also}.`]) + f;
   if (s.status === 'want') return `Do género de ${s.title}, que já têm na lista${also}.` + f;
   return vary(c.id, [`Na linha de ${s.title}${also}.`, `Parecida com ${s.title}, que já viram${also}.`]) + f;
+}
+// Conversa para quem precisa de ser convencido: só factos que se podem confirmar.
+export function pitch(c, d) {
+  const o = [], n = d.episodes, r = d.rating?.imdb;
+  if (r >= 7.5) o.push(['star', `${r.toLocaleString('pt-PT', { minimumFractionDigits: 1 })} no IMDb${r >= 8.5 ? ', e isso é para muito poucas' : r >= 8 ? ', está entre as boas' : ''}.`]);
+  if (n && n <= 12) { const k = Math.ceil(n / 2); o.push(['moon', `São ${n} episódios${d.runtime ? ` de ${d.runtime} min` : ''}. A dois por noite, ${k === 1 ? 'uma noite chega' : `em ${k} noites está vista`}.`]); }
+  else if (n) o.push(['moon', `${d.seasons > 1 ? `Tem ${d.seasons} temporadas` : `Tem ${n} episódios`}, mas basta um${d.runtime ? ` de ${d.runtime} min` : ''} para saberem se pega.`]);
+  if (c.src?.length) o.push(['heart', reason(c)]);
+  else if (c.shared?.length) o.push(['heart', `Tem ${join(c.shared.map((x) => G[x]))}, que é a vossa praia.`]);
+  if (o.length < 3 && d.platforms?.length) o.push(['play', `Está à mão: ${d.platforms[0]}.`]);
+  return o.slice(0, 3);
 }
 function fact(d) {
   const o = [], y = new Date().getFullYear(), min = (d.episodes || 0) * (d.runtime || 0), over = d.status === 'Ended' || d.status === 'Canceled';

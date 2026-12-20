@@ -5,7 +5,7 @@ export const setKeys = (k) => { keys = { ...keys, ...k }; };
 export const hasOmdb = () => !!keys.omdb;
 
 const mem = new Map();
-const PFX = 'oqv:c3:';
+const PFX = 'oqv:c4:';
 try { Object.keys(localStorage).filter((x) => x.startsWith('oqv:c') && !x.startsWith(PFX)).forEach((x) => localStorage.removeItem(x)); } catch { /* ignora */ }
 function cacheGet(k) {
   if (mem.has(k)) { const c = mem.get(k); if (c.t > Date.now()) return c.v; }
@@ -60,7 +60,10 @@ export const trending = () => cached('tr', 12 * H, async () => many(await tmdb('
 export const discover = (p) => cached('d:' + JSON.stringify(p), 24 * H, async () => many(await tmdb('/discover/tv', { include_adult: 'false', ...p })));
 
 export const details = (id) => cached('i:' + id, 8 * H, async () => {
-  const d = await tmdb('/tv/' + id, { append_to_response: 'external_ids,watch/providers,translations' });
+  const d = await tmdb('/tv/' + id, { append_to_response: 'external_ids,watch/providers,translations,videos', include_video_language: 'en,pt,null' });
+  // O trailer mais antigo é o da estreia: convence sem estragar temporadas seguintes.
+  const vids = (d.videos?.results || []).filter((v) => v.site === 'YouTube' && /^[\w-]{6,20}$/.test(v.key)).sort((a, b) => String(a.published_at).localeCompare(String(b.published_at)));
+  const vid = vids.find((v) => v.type === 'Trailer' && v.official) || vids.find((v) => v.type === 'Trailer') || vids.find((v) => v.type === 'Teaser');
   // Títulos e cartazes em inglês, sinopse em português quando existe.
   const tr = (d.translations?.translations || []).filter((t) => t.iso_639_1 === 'pt' && t.data?.overview);
   const overview = (tr.find((t) => t.iso_3166_1 === 'PT') || tr[0])?.data.overview || d.overview;
@@ -74,6 +77,7 @@ export const details = (id) => cached('i:' + id, 8 * H, async () => {
     networks: (d.networks || []).map((n) => n.name), imdb: d.external_ids?.imdb_id || null,
     platforms: [...new Set([...(pt.flatrate || []), ...(pt.free || []), ...(pt.ads || [])].map((p) => p.provider_name))],
     buy: [...new Set([...(pt.buy || []), ...(pt.rent || [])].map((p) => p.provider_name))],
+    trailer: vid ? vid.key : null,
     next: ep(d.next_episode_to_air), last,
   };
 });

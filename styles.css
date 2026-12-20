@@ -155,3 +155,8 @@ body:has(.v-deck)>#toast{bottom:auto;top:calc(8px + env(safe-area-inset-top))}
 .mk.new{color:var(--tx);font-weight:600}
 @media(min-width:900px){.goes{display:grid;grid-template-columns:1fr 1fr;gap:0 40px}}
 .card .acts .btn{padding-inline:6px}.card .three .btn{font-size:.8125rem}
+
+/* convencer */
+a.btn{color:inherit;text-decoration:none}.pitch{list-style:none;padding:0;margin:12px 0 12px;display:grid;gap:8px}.pitch li{display:flex;gap:11px;line-height:1.35}.pitch .i{color:var(--fine);margin-top:1px}#pitch{min-height:150px}
+.card .lnk{margin:-6px 0 6px}
+@media(max-width:699px){.woo h1{font-size:1.375rem}.woo .bigp{width:calc((100dvh - 636px)*.667);min-width:112px}.woo .syn{-webkit-line-clamp:2;min-height:2.8em}}
