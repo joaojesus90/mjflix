@@ -190,3 +190,5 @@ a.btn{color:inherit;text-decoration:none}.pitch{list-style:none;padding:0;margin
 /* o que dizem lá fora */
 .rev{margin-top:10px}.rev summary{min-height:48px;display:flex;flex-direction:column;justify-content:center;font-weight:600;cursor:pointer;list-style:none}.rev summary .dim{font-weight:400;font-size:.9375rem}.rev blockquote{margin:10px 0 16px}.rev footer{color:var(--dim);font-size:.9375rem;margin-top:4px}
 .out2 .btn{padding-inline:6px;gap:7px;font-size:.9375rem;white-space:nowrap}
+.pe{grid-template-columns:1fr 104px;align-items:end;margin:0}.casa{display:grid;gap:12px;margin:8px 0 18px;text-align:left}
+.inv{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding-top:10px}.inv span{font-weight:600}

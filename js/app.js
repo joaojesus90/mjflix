@@ -70,6 +70,8 @@ const plain = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').
 const meKey = () => 'oqv:me:' + (S.user?.email || '');
 function me() {
   if (!S.user) return null;
+  const mine = S.casa?.pessoas?.find((p) => p.uid && p.uid === S.user.uid);
+  if (mine) return mine.n;
   let v; try { v = localStorage.getItem(meKey()); } catch { /* ignora */ }
   v ||= S.iam;
   return US.some(([n]) => n === v) ? v : US.find(([n]) => plain(S.user.displayName).split(/\s+/)[0] === plain(n))?.[0] || null;
@@ -80,7 +82,7 @@ const myTurn = (s) => !me() || (s.who ? s.who === me() : !s.ask || s.ask === me(
 const voice = (who, r) => (who === me() ? { 3: 'Adorei', 2: 'Foi ok', 1: 'Não gostei' } : SOLO)[r];
 // Quem pediu cada série. Pedida pelos dois é um match.
 const wantsOf = (s) => s.wants || US.filter(([n]) => plain(s.by).split(/\s+/)[0] === plain(n)).map(([n]) => n);
-const isMatch = (s) => s?.status === 'want' && US.every(([n]) => wantsOf(s).includes(n));
+const isMatch = (s) => s?.status === 'want' && US.length > 1 && US.every(([n]) => wantsOf(s).includes(n));
 const echoes = () => (!me() ? [] : Object.values(S.shows).filter((s) => s.status === 'want' && wantsOf(s).length && !wantsOf(s).includes(me()) && !(s.pass || []).includes(me())).sort((a, b) => a.at - b.at));
 const wanted = () => by('want').sort((a, b) => isMatch(b) - isMatch(a));
 const wantTag = (s) => (isMatch(s) ? `<span class="mk both">${icon('heart')}Querem os dois</span>` : wantsOf(s).length || s.by ? `<span class="mk">Pedida por ${esc(wantsOf(s)[0] || s.by)}</span>` : '');
@@ -267,7 +269,7 @@ function vDeck() {
   ${echo ? `<div class="acts"><button class="btn pri re love" data-a="echo" data-id="${c.id}" data-v="1">${icon('heart')}Também quero</button><button class="btn" data-a="echo" data-id="${c.id}">${icon('moon')}Passo</button></div><div class="foot"><button class="lnk" data-a="seenit" data-id="${c.id}">Já vimos esta</button></div>`
     : S.step === 'solo' && !mine?.who ? `<div class="acts">${solos(c.id, 'dsolo')}</div><button class="lnk" data-a="step" data-v="base">${icon('back')}Voltar</button>`
     : S.step === 'unseen' && !mine ? `<div class="acts"><button class="btn pri" data-a="dmark" data-id="${c.id}" data-v="want">${icon('plus')}Quero ver</button><button class="btn" data-a="dmark" data-id="${c.id}" data-v="later">${icon('moon')}Agora não</button></div><div class="foot"><button class="lnk" data-a="step" data-v="base">Afinal já vimos</button><button class="lnk" data-a="dmark" data-id="${c.id}" data-v="no">Não é para nós</button></div>`
-    : `<div class="acts">${[3, 2, 1].map((r) => react(c.id, r, 'rate', undefined, mine?.who)).join('')}${mine ? `<button class="btn re" data-a="skip" data-id="${c.id}">${icon('next')}<span>Decidir depois</span></button>` : `<button class="btn re" data-a="step" data-v="unseen">${icon('unseen')}<span>Não vimos</span></button>`}</div><div class="foot">${mine?.who ? '' : `<button class="lnk" data-a="step" data-v="solo">Só um de nós viu</button>`}${mine ? '' : `<button class="lnk" data-a="forgot" data-id="${c.id}">Não me lembro</button>`}${mine ? `<span class="dim">${left === 1 ? 'É a última' : `Faltam ${left}`}</span>` : ''}</div>`}</div></div>`;
+    : `<div class="acts">${[3, 2, 1].map((r) => react(c.id, r, 'rate', undefined, mine?.who)).join('')}${mine ? `<button class="btn re" data-a="skip" data-id="${c.id}">${icon('next')}<span>Decidir depois</span></button>` : `<button class="btn re" data-a="step" data-v="unseen">${icon('unseen')}<span>Não vimos</span></button>`}</div><div class="foot">${mine?.who || US.length < 2 ? '' : `<button class="lnk" data-a="step" data-v="solo">Só um de nós viu</button>`}${mine ? '' : `<button class="lnk" data-a="forgot" data-id="${c.id}">Não me lembro</button>`}${mine ? `<span class="dim">${left === 1 ? 'É a última' : `Faltam ${left}`}</span>` : ''}</div>`}</div></div>`;
 }
 function vLista() {
   const seg = [['watching', 'A ver'], ['want', 'Para ver'], ['seen', 'Vistas']];
@@ -291,12 +293,16 @@ const TABS = [['hoje', 'home', 'Hoje', vHoje], ['sug', 'spark', 'Sugestões', vS
 /* ---------- entrada ---------- */
 function vGate() {
   const brand = `<p class="mark big" role="img" aria-label="MJflix"><span class="tile">${MARK}</span>${WORD}</p>`;
-  if (S.gate === 'login') return `<main class="gate">${brand}<h1>Sofá pronto?</h1><p>Entrem com a vossa conta Google. A lista é a mesma nos dois telemóveis.</p>${S.msg ? `<p class="err" role="alert">${esc(S.msg)}</p>` : ''}<button class="btn pri wide" data-a="login">Entrar com o Google</button></main>`;
+  if (S.gate === 'login') return `<main class="gate">${brand}<h1>${invited() ? 'Tens um convite' : 'Sofá pronto?'}</h1><p>${invited() ? 'Alguém partilhou contigo a lista de séries lá de casa. Entra com a tua conta Google para te juntares.' : 'Entrem com a vossa conta Google. A lista é a mesma nos dois telemóveis.'}</p>${S.msg ? `<p class="err" role="alert">${esc(S.msg)}</p>` : ''}<button class="btn pri wide" data-a="login">Entrar com o Google</button></main>`;
   if (S.gate === 'sem-acesso') return `<main class="gate">${brand}<h1>Esta conta não tem acesso</h1><p>${esc(S.user?.email || '')} não está na lista de emails autorizados nas regras do Firestore.</p><button class="btn pri wide" data-a="logout">Usar outra conta</button></main>`;
+  if (S.gate === 'sem-casa') return `<main class="gate">${brand}<h1>Falta o convite</h1><p>A MJflix funciona por convite. Abre a ligação que te mandaram, com esta conta Google (${esc(S.user?.email || '')}).</p><button class="lnk" data-a="logout">Usar outra conta</button></main>`;
+  if (S.gate === 'convite') return `<main class="gate">${brand}<h1>O convite não abriu</h1><p>A ligação pode estar incompleta ou já ter sido trocada por outra. Pede um convite novo a quem te convidou.</p><button class="btn pri wide" data-a="reload">Tentar outra vez</button><button class="lnk" data-a="logout">Usar outra conta</button></main>`;
   if (S.gate === 'erro') return `<main class="gate">${brand}<h1>Não foi possível abrir</h1><p>${esc(S.msg)}</p><button class="btn pri wide" data-a="reload">Tentar outra vez</button></main>`;
   if (S.gate === 'chaves') return `<main class="gate">${brand}<h1>Ligar o catálogo</h1><p>Só é preciso fazer isto uma vez. As chaves ficam ${store.kind === 'cloud' ? 'guardadas na vossa base de dados, atrás do login' : 'só neste telemóvel'}.</p>${keyForm()}</main>`;
   return `<main class="gate">${brand}<p>${esc(S.msg || 'A abrir a vossa lista')}</p></main>`;
 }
+const person = (k, v, t) => `<div class="two pe"><label>${t}<input name="n${k}" required maxlength="20" autocomplete="off" value="${esc(v)}"></label><label class="sel"><span class="vh">Ele ou ela</span><select name="g${k}" aria-label="Ele ou ela"><option value="o">Ele</option><option value="a">Ela</option></select></label></div>`;
+const invited = () => /^#entrar=/.test(location.hash);
 const keyForm = (m = {}) => `<form id="keys"><label>Chave do TMDB<input name="tmdb" required autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(m.tmdb)}"></label><p class="hint">Catálogo, cartazes e plataformas. <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">Pedir no TMDB</a></p>
 <label>Chave do OMDb (opcional)<input name="omdb" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(m.omdb)}"></label><p class="hint">Notas do IMDb e do Rotten Tomatoes. <a href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noopener">Pedir no OMDb</a></p>
 <p class="err" id="kerr" role="alert"></p><button class="btn pri wide">Guardar chaves</button></form>`;
@@ -490,7 +496,7 @@ function drawShow(d) {
   ${!s || ['want', 'later', 'unsure'].includes(s.status) ? fit(oddsOf(d)) : ''}<p class="rts">${score(d.rating, d)}${trailer(d, 'tl')}</p></div></div>
   ${s?.status === 'want' ? wantTag(s) : ''}${s?.status === 'want' && me() && !wantsOf(s).includes(me()) ? `<button class="btn pri me2" data-a="status" data-id="${d.id}" data-v="want">${icon('heart')}Também quero</button>` : ''}
   <div class="seg" role="group" aria-label="Estado">${st.map(([k, t]) => `<button data-a="status" data-id="${d.id}" data-v="${k}" aria-pressed="${s?.status === k}">${t}</button>`).join('')}</div>
-  ${s?.status === 'seen' || s?.status === 'watching' ? `<h2 class="lb">${s.status === 'seen' ? 'Quem viu' : 'Quem está a ver'}</h2><div class="seg" role="group" aria-label="${s.status === 'seen' ? 'Quem viu' : 'Quem está a ver'}">${[['', 'Os dois'], ...US.map(([n]) => [n, `Só ${n}`])].map(([k, t]) => `<button data-a="who" data-id="${d.id}" data-v="${k}" aria-pressed="${(s.who || '') === k}">${t}</button>`).join('')}</div>` : ''}
+  ${(s?.status === 'seen' || s?.status === 'watching') && US.length > 1 ? `<h2 class="lb">${s.status === 'seen' ? 'Quem viu' : 'Quem está a ver'}</h2><div class="seg" role="group" aria-label="${s.status === 'seen' ? 'Quem viu' : 'Quem está a ver'}">${[['', 'Os dois'], ...US.map(([n]) => [n, `Só ${n}`])].map(([k, t]) => `<button data-a="who" data-id="${d.id}" data-v="${k}" aria-pressed="${(s.who || '') === k}">${t}</button>`).join('')}</div>` : ''}
   ${s?.status === 'seen' && s.who && me() && s.who !== me() ? `<p class="vote">${s.rating ? `${icon(REACT[s.rating][0])}${esc(said(s, s.rating))}` : `O voto é d${art(s.who)}. A pergunta aparece na sessão d${US.find((u) => u[0] === s.who)[1] === 'a' ? 'ela' : 'ele'}.`}</p>` : s?.status === 'seen' || s?.status === 'watching' ? `<div class="acts three">${[3, 2, 1].map((r) => react(d.id, r, 'srate', s.rating === r, s.who)).join('')}</div>` : ''}
   ${d.overview ? `<p class="ov">${esc(d.overview)}</p>` : ''}
   ${voices(d)}
@@ -564,6 +570,12 @@ function tellMatch() {
 }
 const asked = (id, who) => (!me() ? `${known(id).title}: só ${art(who)} viu` : who === me() ? `${known(id).title}: só tu viste. Dá o teu voto em "Já viram?"` : `${known(id).title}: perguntamos à sessão d${art(who)}`);
 const whoBtns = () => `<div class="acts">${US.map(([n]) => `<button class="btn" data-a="iam" data-v="${n}" aria-pressed="${me() === n}">${n}</button>`).join('')}</div>`;
+// Logo a seguir a criar a casa: o convite para a outra pessoa.
+function welcome() {
+  const o = other();
+  sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="sb top"><h1>Bem-vind${me() && S.casa.pessoas.find((p) => p.n === me())?.g === 'a' ? 'a' : 'o'}!</h1><p>Esta é a vossa lista de séries, só vossa. Falta ${o ? esc(`${o.g} ${o.n}`) : 'a outra pessoa'}: manda-lhe esta ligação por WhatsApp. Entra com a conta Google e fica com a mesma lista.</p><button class="btn pri wide" data-a="invite">${icon('ext')}Enviar a ligação${o ? ' ' + (o.g === 'a' ? 'à' : 'ao') + ' ' + esc(o.n) : ''}</button><button class="lnk" data-a="close">Mais tarde, fica nas Definições</button></div>`;
+  if (!sheet.open) sheet.showModal();
+}
 // Só aparece se o nome da conta Google não disser quem é.
 function askMe() {
   if (!S.user || me() || sheet.open) return;
@@ -579,7 +591,9 @@ async function openSettings() {
   <h2 class="lb">Visual</h2><div class="looks" role="group" aria-label="Visual">${Object.entries(LOOKS).map(([k, [t, c]]) => `<button data-a="look" data-v="${k}" aria-pressed="${look() === k}"><i style="background:${c}"></i>${t}</button>`).join('')}</div>
   <div class="folds">
   ${fold('Conta', cloud ? esc(S.user?.email || '') : 'Só neste aparelho', cloud ? `<p>A lista é partilhada entre os dois. Nesta sessão está:</p>${whoBtns()}` + '<button class="btn" data-a="logout">Terminar sessão</button>' : '<p>A lista está só neste aparelho, sem partilha.</p>')}
-  ${fold('Sobre', `Versão de ${vText(VERSION)}`, `<p id="ver" class="dim">A ver se há uma mais recente</p><p>As sugestões aprendem com o que marcam, abrem, veem e passam à frente, os dois.${accuracy()}</p><p class="dim">Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Onde ver: JustWatch. Dias e horas: <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a> (CC BY-SA). Notas do IMDb e do Rotten Tomatoes: OMDb.</p>${DEMO ? '' : `<details class="keys"><summary>Trocar as chaves do catálogo</summary>${keyForm(m)}</details>`}`)}
+  ${S.casaId ? fold('A nossa casa', US.map(([n]) => n).join(' e '), `<p>${joined() ? 'Estão os dois ligados à mesma lista.' : `${esc(other()?.n || 'A outra pessoa')} ainda não entrou. Manda-lhe o convite.`}</p><button class="btn pri wide" data-a="invite">${icon('ext')}Enviar convite</button><p class="dim">O convite serve para entrar nesta casa. Não o partilhem com mais ninguém.</p>`) : ''}
+  ${S.admin && !S.casaId ? fold('Convidar amigos', invs().length ? `${invs().length} ${invs().length === 1 ? 'convite' : 'convites'}` : 'Uma lista por casal', `<p>Escreve os nomes do casal. A app cria a lista deles e dá-te uma ligação para mandares. A lista é só deles: tu não a vês.</p><form id="convite" class="casa">${person(1, '', 'Nome')}${person(2, '', 'E')}<p class="err" id="ierr" role="alert"></p><button class="btn pri wide">Criar convite</button></form>${invs().map((c, i) => `<div class="inv"><span>${esc(c.nomes.join(' e '))}</span><button class="lnk" data-a="sendinv" data-v="${i}">${icon('ext')}Enviar outra vez</button></div>`).join('')}`) : ''}
+  ${fold('Sobre', `Versão de ${vText(VERSION)}`, `<p id="ver" class="dim">A ver se há uma mais recente</p><p>As sugestões aprendem com o que marcam, abrem, veem e passam à frente, os dois.${accuracy()}</p><p class="dim">Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Onde ver: JustWatch. Dias e horas: <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a> (CC BY-SA). Notas do IMDb e do Rotten Tomatoes: OMDb.</p>${DEMO || (S.casaId && !S.admin) ? '' : `<details class="keys"><summary>Trocar as chaves do catálogo</summary>${keyForm(m)}</details>`}`)}
   </div></div>`;
   if (!sheet.open) sheet.showModal();
   const n = await newer(), el = $('#ver');
@@ -614,7 +628,9 @@ const A = {
     const keep = !me() || v === me();
     save(id, { who: v, ...(keep ? {} : { rating: null, ask: null }) }, v && !keep ? asked(id, v) : '');
   },
-  iam(b) { S.iam = b.dataset.v; try { localStorage.setItem(meKey(), S.iam); } catch { /* só nesta visita */ } sheet.close(); render(true); toast(`Olá, ${S.iam}`); },
+  iam(b) { S.iam = b.dataset.v; try { localStorage.setItem(meKey(), S.iam); } catch { /* só nesta visita */ } claimMe(); sheet.close(); render(true); toast(`Olá, ${S.iam}`); if (S.joinedNow) { S.joinedNow = false; if (!joined()) setTimeout(welcome, 600); } },
+  invite() { shareInvite(); },
+  sendinv(b) { sendInv(invs()[+b.dataset.v]); },
   plus(b) { const id = +b.dataset.id, s = S.shows[id], f = following(s.prog, S.info[id]); save(id, { prog: f }, `${s.title}: ${epCode(f)} visto`); },
   caught(b) { const l = S.cur.last; if (l) save(+b.dataset.id, { prog: { s: l.s, n: l.n } }); },
   nope(b) { const id = +b.dataset.id; save(id, { status: 'no', rating: null }, `${S.cur.title} ${TXT.no}`); },
@@ -759,13 +775,28 @@ document.addEventListener('input', (e) => {
   typeT = setTimeout(async () => { const me = ++findBusy; let r; try { r = await api.search(S.q.trim()); } catch (x) { r = x; } if (me === findBusy) { S.find = r; draw(); } }, 300);
 });
 document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'convite') {
+    e.preventDefault();
+    const f = new FormData(e.target), b = e.target.querySelector('button'), err = $('#ierr');
+    const p = [1, 2].map((k) => ({ n: f.get('n' + k).trim().replace(/\s+/g, ' '), g: f.get('g' + k), uid: null }));
+    if (plain(p[0].n) === plain(p[1].n)) { err.textContent = 'Os dois nomes têm de ser diferentes.'; return; }
+    b.disabled = true; b.textContent = 'A criar'; err.textContent = '';
+    try {
+      const c = await session.inviteCasa(p);
+      const list = [...(S.acesso?.convites || []), { ...c, nomes: p.map((x) => x.n), g2: p[1].g, at: Date.now() }];
+      await session.setAcesso({ convites: list }); S.acesso = { ...S.acesso, convites: list };
+      sheet.close(); toast(`Convite para ${p[0].n} e ${p[1].n} criado`); sendInv(list[list.length - 1]);
+    } catch { err.textContent = 'Não foi possível criar. Vê a ligação e tenta outra vez.'; b.disabled = false; b.textContent = 'Criar convite'; }
+    return;
+  }
   if (e.target.id !== 'keys') return;
   e.preventDefault();
   const f = new FormData(e.target), tmdb = f.get('tmdb').trim(), omdb = f.get('omdb').trim(), b = e.target.querySelector('button'), err = $('#kerr');
   b.disabled = true; b.textContent = 'A confirmar'; err.textContent = '';
   try {
     await api.testTmdb(tmdb); if (omdb) await api.testOmdb(omdb);
-    await store.setMeta({ tmdb, omdb }); api.setKeys({ tmdb, omdb });
+    if (S.casaId) await session.setChaves({ tmdb, omdb }); else await store.setMeta({ tmdb, omdb });
+    api.setKeys({ tmdb, omdb });
     if (S.gate) return start();
     sheet.close(); S.info = {}; S.last = {}; S.sug = null; S.sugErr = null; S.deck = null; render(); loadInfo(); if (S.tab === 'sug') loadSug(true); if (S.tab === 'deck') loadDeck(); toast('Chaves guardadas');
   } catch (x) {
@@ -798,10 +829,67 @@ async function seed(have) {
   await store.setMeta({ seeded: true });
   return miss;
 }
+// A casa desta conta: entra pelo convite, passa a lista antiga para uma casa, ou pede para criar uma.
+async function enterCasa() {
+  // A lista do João e da Miriam fica onde sempre esteve. Só os amigos têm "casa".
+  const old = await session.legacyMeta().catch(() => null);
+  if (old?.seeded) {
+    if (/^#entrar=/.test(location.hash)) { history.replaceState(null, '', location.pathname + location.search); S.note = 'Essa ligação é para os teus amigos. Manda-lha, eles abrem no telemóvel deles.'; }
+    const a = await session.acesso(); S.admin = !!a; S.acesso = a || {};
+    if (S.admin && old.tmdb) session.chaves().then((k) => { if (!k?.tmdb) return session.setChaves({ tmdb: old.tmdb, omdb: old.omdb || '' }); }).catch(() => {});
+    return true;
+  }
+  let conta = await session.conta();
+  const inv = /^#entrar=([a-z0-9]+)\.([a-z0-9]+)$/.exec(location.hash);
+  if (inv) {
+    history.replaceState(null, '', location.pathname + location.search);
+    if (conta?.casa !== inv[1]) {
+      try { await session.joinCasa(inv[1], inv[2]); conta = { casa: inv[1] }; S.joinedNow = true; } catch { S.gate = 'convite'; render(); return false; }
+    }
+  }
+  if (!conta?.casa) { S.gate = 'sem-casa'; render(); return false; }
+  S.casa = await session.casa(conta.casa);
+  if (!S.casa) { S.gate = 'convite'; render(); return false; }
+  S.casaId = conta.casa; US.splice(0, US.length, ...S.casa.pessoas.map((p) => [p.n, p.g]));
+  session.use(S.casaId); claimMe();
+  // Quem fez o convite sai da casa logo que o casal entra: a lista passa a ser só deles.
+  const { dono, membros } = S.casa;
+  if (dono !== S.user.uid && membros.includes(dono)) { S.casa.membros = membros.filter((x) => x !== dono); session.saveCasa(S.casaId, { membros: S.casa.membros }).catch(() => {}); }
+  return true;
+}
+// Guarda na casa quem é esta conta, para os votos irem para a pessoa certa.
+function claimMe() {
+  const n = me(), uid = S.user?.uid;
+  if (!S.casaId || !n || !uid || S.casa.pessoas.some((p) => p.uid === uid)) return;
+  S.casa.pessoas = S.casa.pessoas.map((p) => (p.n === n && !p.uid ? { ...p, uid } : p));
+  session.saveCasa(S.casaId, { pessoas: S.casa.pessoas }).catch(() => {});
+}
+const other = () => S.casa?.pessoas.find((p) => p.n !== me());
+const joined = () => !!S.casa?.pessoas.every((p) => p.uid);
+const invs = () => (S.acesso?.convites || []).slice().reverse();
+async function sendInv(c) {
+  const url = `${location.origin}${location.pathname}#entrar=${c.casa}.${c.codigo}`;
+  await share(`Olá ${c.nomes[0]}! Fiz-vos uma lista de séries na MJflix, para ti e para ${c.g2 === 'o' ? 'o' : 'a'} ${c.nomes[1]}. Entra por aqui com a tua conta Google: ${url}`);
+}
+async function share(text) {
+  try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); toast('Convite copiado. Cola-o no WhatsApp'); } catch { prompt('Copia o convite:', text); }
+}
+async function shareInvite() {
+  const url = `${location.origin}${location.pathname}#entrar=${S.casaId}.${S.casa.codigo}`, o = other();
+  const text = `${o ? o.n + ', a' : 'A'} nossa lista de séries está na MJflix. Entra por aqui com a tua conta Google: ${url}`;
+  await share(text);
+}
 async function start() {
   S.gate = 'a-carregar'; S.msg = ''; render();
   try {
+    if (store.kind === 'cloud' && !DEMO && !(await enterCasa())) return;
     let m = await store.getMeta();
+    if (S.casaId) {
+      const k = await session.chaves();
+      if (k?.tmdb) m = { ...m, tmdb: k.tmdb, omdb: k.omdb || '' };
+      else if (S.admin && m.tmdb) session.setChaves({ tmdb: m.tmdb, omdb: m.omdb || '' }).catch(() => {});
+    }
     if (store.kind === 'cloud') {
       // Passa para a base de dados partilhada o que já estava marcado neste telemóvel.
       const l = localStore(), lm = await l.getMeta();
@@ -810,6 +898,7 @@ async function start() {
     }
     S.meta = m;
     if (DEMO) m.tmdb = 'demo', m.omdb = 'demo';
+    if (!m.tmdb && S.casaId && !S.admin) { S.gate = 'erro'; S.msg = 'O catálogo de séries ainda não está ligado. Avisa quem te convidou.'; render(); return; }
     if (!m.tmdb) { S.gate = 'chaves'; render(); return; }
     api.setKeys({ tmdb: m.tmdb, omdb: m.omdb });
     let first = true, ready = !!m.seeded;
@@ -817,7 +906,7 @@ async function start() {
       S.shows = o; first = false;
       if (!ready) return;
       const was = S.gate; S.gate = null;
-      render(!was); if (was || S.tab === 'hoje') loadInfo(); if (was) { proposed(); deep(); askMe(); } tellMatch();
+      render(!was); if (was || S.tab === 'hoje') loadInfo(); if (was) { proposed(); deep(); askMe(); if (S.joinedNow && me()) { S.joinedNow = false; if (!joined()) welcome(); } if (S.note) { toast(S.note, null, 9000); S.note = ''; } } tellMatch();
       toEnglish();
       if (sheet.open && S.cur) { const y = sheet.scrollTop; const t = $('#toast'); document.body.append(t); drawShow(S.cur); sheet.append(t); sheet.scrollTop = y; }
       if (!first && S.tab === 'deck' && !S.deck && !S.deckErr) loadDeck();
