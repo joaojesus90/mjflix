@@ -92,6 +92,7 @@ const unsure = () => Object.values(S.shows).filter((s) => s.status === 'unsure')
 const active = () => Object.fromEntries(Object.entries(S.shows).filter(([, s]) => s.status !== 'later' || Date.now() - s.at < 30 * 864e5));
 const WANT_MAX = 10;
 const trailer = (d, cls = 'btn') => { const u = d.trailer ? `https://www.youtube.com/watch?v=${d.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${d.title} ${d.year || ''} series trailer`)}`; return `<a class="${cls}" href="${u}" target="_blank" rel="noopener" data-tr="${d.id}">${icon('play')}${cls === 'tl' ? 'Trailer' : d.trailer ? 'Ver trailer' : 'Procurar trailer'}</a>`; };
+const forMe = (s) => !s.who || !me() || s.who === me();
 const by = (st) => Object.values(S.shows).filter((s) => s.status === st).sort((a, b) => b.at - a.at);
 const errBox = (e, act) => `<div class="empty"><h2>${e instanceof api.KeyError ? 'A chave do TMDB deixou de funcionar' : 'Não conseguimos falar com o catálogo'}</h2><p>${e instanceof api.KeyError ? 'Abram as definições e colem uma chave nova.' : 'Vejam se têm internet e tentem outra vez. A vossa lista está guardada.'}</p><button class="btn pri" data-a="${e instanceof api.KeyError ? 'keys' : act}">${e instanceof api.KeyError ? 'Abrir definições' : 'Tentar outra vez'}</button></div>`;
 
@@ -150,7 +151,8 @@ function kiara(skip) {
 
 /* ---------- ecrãs ---------- */
 function vHoje() {
-  const act = by('watching'), rows = [], rest = [], late = [];
+  // Uma série que só o outro está a ver não aparece em Hoje nesta sessão.
+  const act = by('watching').filter(forMe), rows = [], rest = [], late = [];
   let wait = 0;
   for (const s of act) {
     const d = S.info[s.id];
@@ -275,7 +277,7 @@ function vLista() {
   <label class="find">${icon('search')}<input id="q" type="search" placeholder="Procurar uma série para juntar" value="${esc(S.q)}" autocomplete="off" enterkeyhint="search" aria-label="Procurar uma série para juntar"></label>
   <div id="found">${vFound()}</div>
   <div id="mine" ${S.q.trim().length > 1 ? 'hidden' : ''}><div class="seg" role="group" aria-label="Lista">${seg.map(([k, t]) => `<button data-a="list" data-v="${k}" aria-pressed="${S.list === k}">${t} <span>${by(k).length}</span></button>`).join('')}</div>
-  ${l.length ? `<div class="grid">${l.map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<b>${esc(s.title)}</b>${s.rating ? `<span class="mk ${REACT[s.rating][2]}">${icon(REACT[s.rating][0])}${esc(said(s, s.rating))}</span>` : s.status === 'seen' ? `<span class="mk">${s.who ? `Só ${esc(art(s.who))}, por avaliar` : 'Por avaliar'}</span>` : s.status === 'want' ? wantTag(s) : ''}${s.status === 'seen' && newSeason(s) ? `<span class="mk new">T${newSeason(s).t} ${newSeason(s).out ? 'já saiu' : 'a ' + shortDay(newSeason(s).when)}</span>` : ''}</button>`).join('')}</div>` : `<div class="empty"><h2>${empty[0]}</h2><p>${empty[1]}</p></div>`}</div>`;
+  ${l.length ? `<div class="grid">${l.map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<b>${esc(s.title)}</b>${s.rating ? `<span class="mk ${REACT[s.rating][2]}">${icon(REACT[s.rating][0])}${esc(said(s, s.rating))}</span>` : s.status === 'seen' ? `<span class="mk">${s.who ? `Só ${esc(art(s.who))}, por avaliar` : 'Por avaliar'}</span>` : s.status === 'want' ? wantTag(s) : s.status === 'watching' && s.who ? `<span class="mk">Só ${esc(art(s.who))}</span>` : ''}${s.status === 'seen' && newSeason(s) ? `<span class="mk new">T${newSeason(s).t} ${newSeason(s).out ? 'já saiu' : 'a ' + shortDay(newSeason(s).when)}</span>` : ''}</button>`).join('')}</div>` : `<div class="empty"><h2>${empty[0]}</h2><p>${empty[1]}</p></div>`}</div>`;
 }
 function vFound() {
   if (S.q.trim().length < 2) return '';
@@ -446,7 +448,7 @@ function save(id, patch, text) {
   if (!old && !s.p && (k.p || rich?.p)) s.p = +(rich?.p || k.p).toFixed(2);
   if (patch.status === 'seen' && old?.status !== 'seen') s.ask = me();
   if (patch.status === 'seen' && old?.status !== 'seen') { s.upTo = null; s.part = false; delete S.last[id]; setTimeout(loadInfo, 400); }
-  if (patch.status && patch.status !== 'seen') s.who = null;
+  if (patch.status && !['seen', 'watching'].includes(patch.status)) s.who = null;
   if (patch.status === 'watching' && old?.status !== 'watching') {
     s.prog = old?.status === 'want' ? { s: 1, n: 0 } : old?.upTo ? { s: old.upTo, n: 999 } : null;
     delete S.info[id]; setTimeout(loadInfo, 400);
@@ -491,7 +493,7 @@ function drawShow(d) {
   ${s?.status === 'seen' && s.who && me() && s.who !== me() ? `<p class="vote">${s.rating ? `${icon(REACT[s.rating][0])}${esc(said(s, s.rating))}` : `O voto é d${art(s.who)}. A pergunta aparece na sessão d${US.find((u) => u[0] === s.who)[1] === 'a' ? 'ela' : 'ele'}.`}</p>` : s?.status === 'seen' || s?.status === 'watching' ? `<div class="acts three">${[3, 2, 1].map((r) => react(d.id, r, 'srate', s.rating === r, s.who)).join('')}</div>` : ''}
   ${d.overview ? `<p class="ov">${esc(d.overview)}</p>` : ''}
   ${voices(d)}
-  ${s?.status === 'seen' ? `<h2 class="lb">Quem viu</h2><div class="seg" role="group" aria-label="Quem viu">${[['', 'Os dois'], ...US.map(([n]) => [n, `Só ${n}`])].map(([k, t]) => `<button data-a="who" data-id="${d.id}" data-v="${k}" aria-pressed="${(s.who || '') === k}">${t}</button>`).join('')}</div>` : ''}
+  ${s?.status === 'seen' || s?.status === 'watching' ? `<h2 class="lb">${s.status === 'seen' ? 'Quem viu' : 'Quem está a ver'}</h2><div class="seg" role="group" aria-label="${s.status === 'seen' ? 'Quem viu' : 'Quem está a ver'}">${[['', 'Os dois'], ...US.map(([n]) => [n, `Só ${n}`])].map(([k, t]) => `<button data-a="who" data-id="${d.id}" data-v="${k}" aria-pressed="${(s.who || '') === k}">${t}</button>`).join('')}</div>` : ''}
   ${seenNext(s, d)}${progress(s, d)}
   <dl>${dd('Próximo episódio', ep)}${dd('Onde ver em Portugal', d.platforms.length ? esc(d.platforms.join(', ')) : 'Sem streaming conhecido' + (d.buy.length ? '. Comprar ou alugar: ' + esc(d.buy.slice(0, 3).join(', ')) : ''))}
   ${dd('Canal de origem', esc(a?.channel ? a.channel + (a.country ? ` (${a.country})` : '') : d.networks[0] || ''))}${dd('Dia habitual', a?.days?.length ? esc(a.days.map((x) => DAYS[x] || x).join(', ')) + (a.country ? ', no país de origem' : '') : '')}</dl>
@@ -607,6 +609,7 @@ const A = {
   who(b) {
     const id = +b.dataset.id, v = b.dataset.v || null, s = S.shows[id];
     if ((s.who || null) === v) return;
+    if (s.status === 'watching') { save(id, { who: v }, v ? `${s.title}: só ${art(v)} está a ver${me() && v !== me() ? '. Sai do teu Hoje' : ''}` : `${s.title}: os dois estão a ver`); return; }
     // O voto é de quem viu: se muda de pessoa, volta a perguntar a quem de direito.
     const keep = !me() || v === me();
     save(id, { who: v, ...(keep ? {} : { rating: null, ask: null }) }, v && !keep ? asked(id, v) : '');
