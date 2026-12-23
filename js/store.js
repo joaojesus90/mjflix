@@ -16,6 +16,9 @@ export function localStore(prefix = '') {
   };
 }
 
+// Cada casal ou grupo é uma "casa", com a sua lista. Quem entra é membro dessa casa.
+const code = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+
 export async function cloudSession(config, onUser) {
   const fb = await import('../vendor/firebase.js');
   const app = fb.initializeApp(config);
@@ -25,28 +28,68 @@ export async function cloudSession(config, onUser) {
     localCache: fb.persistentLocalCache({ tabManager: fb.persistentMultipleTabManager() }),
   });
   fb.onAuthStateChanged(auth, onUser);
-  let stop = () => {};
-  return {
+  let stop = () => {}, base = '';
+  const at = (...p) => fb.doc(db, ...(base ? [base, ...p] : p));
+  const get = async (...p) => { const d = await fb.getDoc(fb.doc(db, ...p)); return d.exists() ? d.data() : null; };
+  const uid = () => auth.currentUser?.uid;
+  const session = {
     login() {
       const p = new fb.GoogleAuthProvider();
       p.setCustomParameters({ prompt: 'select_account' });
       return fb.signInWithPopup(auth, p);
     },
-    logout() { stop(); return fb.signOut(auth); },
+    logout() { stop(); base = ''; return fb.signOut(auth); },
+    uid,
+    // Com as regras antigas, ler a conta dá "permission-denied": a app fica como estava.
+    conta: () => get('contas', uid()),
+    casa: (id) => get('casas', id),
+    async createCasa(pessoas, extra = {}) {
+      const id = code().slice(0, 12), c = { pessoas, membros: [uid()], dono: uid(), codigo: code(), at: Date.now(), ...extra };
+      await fb.setDoc(fb.doc(db, 'casas', id), c);
+      await fb.setDoc(fb.doc(db, 'contas', uid()), { casa: id });
+      return { id, codigo: c.codigo };
+    },
+    async joinCasa(id, codigo) {
+      await fb.setDoc(fb.doc(db, 'casas', id), { membros: fb.arrayUnion(uid()), entrou: codigo }, { merge: true });
+      await fb.setDoc(fb.doc(db, 'contas', uid()), { casa: id });
+    },
+    saveCasa: (id, patch) => fb.setDoc(fb.doc(db, 'casas', id), patch, { merge: true }),
+    chaves: () => get('config', 'chaves').catch(() => null),
+    setChaves: (k) => fb.setDoc(fb.doc(db, 'config', 'chaves'), k, { merge: true }),
+    // Só quem gere a app consegue ler a lista de amigos com acesso.
+    acesso: () => fb.getDoc(fb.doc(db, 'config', 'acesso')).then((d) => d.data() || {}).catch(() => null),
+    setAcesso: (a) => fb.setDoc(fb.doc(db, 'config', 'acesso'), a, { merge: true }),
+    legacyMeta: () => get('meta', 'app'),
+    setLegacyMeta: (m) => fb.setDoc(fb.doc(db, 'meta', 'app'), m, { merge: true }),
+    // Copia a lista antiga para a casa nova. A antiga fica onde está, como cópia de segurança.
+    async copyLegacy(id, meta) {
+      const q = await fb.getDocs(fb.collection(db, 'shows')), all = [];
+      q.forEach((d) => all.push([d.id, d.data()]));
+      for (let i = 0; i < all.length; i += 400) {
+        const b = fb.writeBatch(db);
+        all.slice(i, i + 400).forEach(([k, v]) => b.set(fb.doc(db, 'casas', id, 'shows', k), v));
+        await b.commit();
+      }
+      const { movedTo, code: _, ...m } = meta;
+      await fb.setDoc(fb.doc(db, 'casas', id, 'meta', 'app'), m, { merge: true });
+      return all.length;
+    },
+    use(id) { stop(); base = id ? `casas/${id}` : ''; },
     store: {
       kind: 'cloud',
       watch(fn, onErr) {
         stop();
-        stop = fb.onSnapshot(fb.collection(db, 'shows'), (q) => {
+        stop = fb.onSnapshot(base ? fb.collection(db, base, 'shows') : fb.collection(db, 'shows'), (q) => {
           const o = {};
           q.forEach((d) => { o[d.id] = d.data(); });
           fn(o);
         }, onErr);
       },
-      put: (s) => fb.setDoc(fb.doc(db, 'shows', String(s.id)), s),
-      del: (id) => fb.deleteDoc(fb.doc(db, 'shows', String(id))),
-      async getMeta() { const d = await fb.getDoc(fb.doc(db, 'meta', 'app')); return d.exists() ? d.data() : {}; },
-      setMeta: (m) => fb.setDoc(fb.doc(db, 'meta', 'app'), m, { merge: true }),
+      put: (s) => fb.setDoc(at('shows', String(s.id)), s),
+      del: (id) => fb.deleteDoc(at('shows', String(id))),
+      async getMeta() { const d = await fb.getDoc(at('meta', 'app')); return d.exists() ? d.data() : {}; },
+      setMeta: (m) => fb.setDoc(at('meta', 'app'), m, { merge: true }),
     },
   };
+  return session;
 }
