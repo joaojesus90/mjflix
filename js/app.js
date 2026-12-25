@@ -306,7 +306,7 @@ function vLista() {
   const empty = mov() ? { want: ['Nenhum filme à espera', 'Toquem em "Quero ver" num filme sugerido. Há 10 lugares, para a lista não crescer sem fim.'], seen: ['Ainda sem filmes vistos', 'Respondam em "Já viram?" e os vossos filmes aparecem aqui.'] }[S.list]
     : { watching: ['Não estão a ver nada', 'Quando começarem uma série, marquem "A ver" e os episódios aparecem em Hoje.'], want: ['Lista por estrear', 'Toquem em "Quero ver" numa sugestão. Há 10 lugares, para a lista não crescer sem fim.'], seen: ['Ainda sem vistas', 'Respondam em "Já viram?" e as vossas séries aparecem aqui.'] }[S.list];
   return `${modeSw()}<h1>A nossa lista</h1>
-  <label class="find">${icon('search')}<input id="q" type="search" placeholder="Procurar uma série ou um filme" value="${esc(S.q)}" autocomplete="off" enterkeyhint="search" aria-label="Procurar uma série ou um filme para juntar"></label>
+  <label class="find">${icon('search')}<input id="q" type="search" placeholder="${mov() ? 'Procurar um filme' : 'Procurar uma série'}" value="${esc(S.q)}" autocomplete="off" enterkeyhint="search" aria-label="${mov() ? 'Procurar um filme para juntar' : 'Procurar uma série para juntar'}"></label>
   <div id="found">${vFound()}</div>
   <div id="mine" ${S.q.trim().length > 1 ? 'hidden' : ''}><div class="seg" role="group" aria-label="Lista">${seg.map(([k, t]) => `<button data-a="list" data-v="${k}" aria-pressed="${S.list === k}">${t} <span>${byM(k).length}</span></button>`).join('')}</div>
   ${l.length ? `<div class="grid">${l.map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<b>${esc(s.title)}</b>${s.rating ? `<span class="mk ${REACT[s.rating][2]}">${icon(REACT[s.rating][0])}${esc(said(s, s.rating))}</span>` : s.status === 'seen' ? `<span class="mk">${s.who ? `Só ${esc(art(s.who))}, por avaliar` : 'Por avaliar'}</span>` : s.status === 'want' ? wantTag(s) : s.status === 'watching' && s.who ? `<span class="mk">Só ${esc(art(s.who))}</span>` : ''}${s.status === 'seen' && newSeason(s) ? `<span class="mk new">T${newSeason(s).t} ${newSeason(s).out ? 'já saiu' : 'a ' + shortDay(newSeason(s).when)}</span>` : ''}</button>`).join('')}</div>` : `<div class="empty"><h2>${empty[0]}</h2><p>${empty[1]}</p></div>`}</div>`;
@@ -315,8 +315,11 @@ function vFound() {
   if (S.q.trim().length < 2) return '';
   if (S.find instanceof Error) return '<p class="lead">A procura falhou. Vejam a ligação e escrevam outra vez.</p>';
   if (!S.find) return '<div class="sk row"></div><div class="sk row"></div>';
-  if (!S.find.length) return `<p class="lead">Nada com o nome "${esc(S.q)}". Experimentem o título original.</p>`;
-  return S.find.slice(0, 8).map((s) => `<button class="row" data-a="open" data-id="${s.id}">${poster(s, 'w185')}<span><b>${esc(s.title)}</b><span class="dim">${[isM(s.id) ? 'Filme' : 'Série', s.year, ['want', 'watching', 'seen'].includes(S.shows[s.id]?.status) && 'já na lista'].filter(Boolean).join(', ')}</span></span></button>`).join('');
+  // Procura só no tipo escolhido em cima. Se o nome só existir do outro lado, diz e deixa mudar.
+  const here = S.find.filter(ofMode), other = S.find.length - here.length;
+  const hop = other ? `<button class="lnk" data-a="mode" data-v="${mov() ? 'tv' : 'movie'}">${icon(mov() ? 'tv' : 'film')}${other === 1 ? (mov() ? 'Há 1 série' : 'Há 1 filme') : `Há ${other} ${mov() ? 'séries' : 'filmes'}`} com este nome</button>` : '';
+  if (!here.length) return `<p class="lead">${mov() ? 'Nenhum filme' : 'Nenhuma série'} com o nome "${esc(S.q)}".${other ? '' : ' Experimentem o título original.'}</p>${hop}`;
+  return here.slice(0, 8).map((s) => `<button class="row" data-a="open" data-id="${s.id}">${poster(s, 'w185')}<span><b>${esc(s.title)}</b><span class="dim">${[s.year, ['want', 'watching', 'seen'].includes(S.shows[s.id]?.status) && 'já na lista'].filter(Boolean).join(', ')}</span></span></button>`).join('') + hop;
 }
 const TABS = [['hoje', 'home', 'Hoje', vHoje], ['sug', 'spark', 'Sugestões', vSug], ['deck', 'deck', 'Já viram?', vDeck], ['lista', 'list', 'Lista', vLista]];
 
