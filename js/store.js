@@ -60,6 +60,10 @@ export async function cloudSession(config, onUser) {
       await fb.setDoc(fb.doc(db, 'casas', id), { membros: fb.arrayUnion(uid()), entrou: codigo }, { merge: true });
       await fb.setDoc(fb.doc(db, 'contas', uid()), { casa: id });
     },
+    // Avisos de episódios: a chave pública vem do servidor, a inscrição de cada aparelho fica com a conta.
+    pushKey: () => get('config', 'push').then((d) => d?.publicKey || null).catch(() => null),
+    saveAviso: (a) => fb.setDoc(fb.doc(db, 'avisos', uid()), a),
+    dropAviso: () => fb.deleteDoc(fb.doc(db, 'avisos', uid())),
     // Só quem criou o convite pode apagar a casa: o casal perde o acesso à lista.
     dropCasa: (id) => fb.deleteDoc(fb.doc(db, 'casas', id)),
     saveCasa: (id, patch) => fb.setDoc(fb.doc(db, 'casas', id), patch, { merge: true }),

@@ -35,6 +35,9 @@ service cloud.firestore {
     match /config/chaves { allow read: if admin() || (signed() && inSomeCasa()); allow write: if admin(); }
     // Quem pode criar uma casa.
     match /config/acesso { allow read, write: if admin(); }
+    // Avisos: a chave pública é para todos; cada conta guarda a inscrição do seu telemóvel.
+    match /config/push { allow read: if signed(); }
+    match /avisos/{uid} { allow read, write: if signed() && request.auth.uid == uid; }
     // Em que casa está cada conta.
     match /contas/{uid} { allow read, write: if signed() && request.auth.uid == uid; }
 

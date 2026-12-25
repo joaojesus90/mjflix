@@ -3,6 +3,7 @@ import { SEEDS, US } from './seeds.js';
 import { localStore, cloudSession } from './store.js';
 import * as api from './api.js';
 import { rank, pick, reason, pitch, MOODS, lengthsOf, hm, G } from './model.js';
+import * as push from './push.js';
 import { icon } from './icons.js';
 import { THEMES } from './themes.js';
 import { feats, examples, train, chance } from './learn.js';
@@ -189,12 +190,15 @@ function vHoje() {
     if (d && (behind(s, d) || !s.prog)) late.push({ s, d }); else if (!soon) rest.push({ s, d });
   }
   rows.sort((a, b) => a.d.ep.when - b.d.ep.when);
+  // A série em que tocaram por último vem primeiro. As que ainda não dizem onde vão ficam no fim.
+  const lastSeen = (s) => (s.prog ? s.progAt || s.at || 0 : -1);
+  late.sort((a, b) => lastSeen(b.s) - lastSeen(a.s));
   const first = rows.shift(), n0 = first || (!wait && [...late, ...rest].find((x) => x.d));
   const fresh = by('seen').map((s) => ({ s, n: newSeason(s) })).filter(({ s, n }) => n && n.soon && s.mute !== n.t);
   const days = {};
   rows.forEach((r) => { (days[+d0(r.d.ep.when)] ||= []).push(r); });
   const p = pending().length, want = wanted(), ec = p ? [] : echoes();
-  return `<h1 class="vh">Hoje</h1>${n0 ? star(n0, !!first) : wait ? '<div class="sk star"></div>' : ''}${p ? `<button class="ask" data-a="tab" data-v="deck" data-m="${pending().some((s) => !isM(s.id)) ? 'tv' : 'movie'}">${icon('deck')}<span><b>O que acharam de ${p} ${things(pending())}?</b> Um toque em cada, e as sugestões ficam mais certeiras.</span>${icon('next')}</button>` : ''}${ec.length ? `<button class="ask" data-a="tab" data-v="deck">${icon('heart')}<span><b>${Art(wantsOf(ec[0])[0])} quer ver ${esc(ec[0].title)}</b>${ec.length > 1 ? `E mais ${ec.length - 1}. ` : ''}Se também quiseres, é um match.</span>${icon('next')}</button>` : ''}
+  return `<h1 class="vh">Hoje</h1>${n0 ? star(n0, !!first) : wait ? '<div class="sk star"></div>' : ''}${p ? `<button class="ask" data-a="tab" data-v="deck" data-m="${pending().some((s) => !isM(s.id)) ? 'tv' : 'movie'}">${icon('deck')}<span><b>O que acharam de ${p} ${things(pending())}?</b> Um toque em cada, e as sugestões ficam mais certeiras.</span>${icon('next')}</button>` : ''}${ec.length ? `<button class="ask" data-a="tab" data-v="deck" data-m="${isM(ec[0].id) ? 'movie' : 'tv'}">${icon('heart')}<span><b>${Art(wantsOf(ec[0])[0])} quer ver ${esc(ec[0].title)}</b>${ec.length > 1 ? `E mais ${ec.length - 1}. ` : ''}Se também quiseres, é um match.</span>${icon('next')}</button>` : ''}
   ${rows.length || !n0 ? '<h2 class="sec big">Esta semana</h2>' : ''}
   <div class="week">${Object.entries(days).map(([t, rs]) => `<section class="day"><h2>${dayName(+t)}</h2>${rs.map(({ s, d }) => `
     <button class="ep" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<span class="epx"><b class="ept">${esc(s.title)}</b>
@@ -221,7 +225,7 @@ function newSeason(s) {
 // Um cartão por série com episódios por ver: o próximo episódio e o "Visto" à mão, sem descer o ecrã.
 function goCard({ s, d }) {
   const n = behind(s, d), f = n && following(s.prog, d), aired = d?.last ? idx(d, d.last.s, d.last.n) : 0, seen = s.prog ? idx(d, s.prog.s, s.prog.n) : 0;
-  return `<div class="cw"><button class="pc" data-a="open" data-id="${s.id}">${poster(s, 'w342')}${f && aired ? `<span class="bar" aria-hidden="true"><i style="width:${Math.round((seen / aired) * 100)}%"></i></span>` : ''}<b>${esc(s.title)}</b>${f ? `<span class="nx">${epCode(f)} a seguir</span><span class="dim">${n === 1 ? 'Falta 1 episódio' : `Faltam ${n} episódios`}</span>` : '<span class="nx">Em que episódio vão?</span><span class="dim">Toquem para dizer</span>'}</button>${f ? `<button class="btn vb" data-a="plus" data-id="${s.id}" aria-label="Marcar ${epCode(f)} de ${esc(s.title)} como visto">${icon('check')}Visto</button>` : ''}</div>`;
+  return `<div class="cw"><button class="pc" data-a="open" data-id="${s.id}">${poster(s, 'w342')}${f && aired ? `<span class="bar" aria-hidden="true"><i style="width:${Math.round((seen / aired) * 100)}%"></i></span>` : ''}<b>${esc(s.title)}</b>${f ? `<span class="nx">${epCode(f)} a seguir</span><span class="dim">${n === 1 ? 'Falta 1 episódio' : `Faltam ${n} episódios`}</span>` : '<span class="nx">Em que episódio vão?</span><span class="dim">Toquem para dizer</span>'}</button>${f ? `<div class="vbs"><button class="btn vb" data-a="plus" data-id="${s.id}" aria-label="Marcar ${epCode(f)} de ${esc(s.title)} como visto">${icon('check')}Visto</button>${n > 1 ? `<button class="btn vm" data-a="many" data-id="${s.id}" aria-label="Marcar vários episódios de ${esc(s.title)}">${icon('listcheck')}</button>` : ''}</div>` : ''}</div>`;
 }
 function goRow({ s, d }) {
   const n = behind(s, d), f = n && following(s.prog, d);
@@ -600,7 +604,7 @@ window.addEventListener('hashchange', proposed);
 function match(s) {
   openId = null; S.cur = null; clearTimeout(kT);
   sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="kd won mt"><h1>É um match!</h1><p>Querem os dois ver esta.</p>
-  <div class="kp">${CAT}${poster(s, 'w500', 1)}</div><p class="dt"><b>${esc(s.title)}</b></p><div class="acts"><button class="btn pri" data-a="kgo" data-id="${s.id}">${icon('play')}Vamos ver</button><button class="btn" data-a="close">Fica para depois</button></div></div>`;
+  <div class="kp">${CAT}${poster(s, 'w500', 1)}</div><p class="dt"><b>${esc(s.title)}</b></p><div class="acts"><button class="btn pri" data-a="mok" data-id="${s.id}">${icon('check')}Combinado</button><button class="btn" data-a="kgo" data-id="${s.id}">${icon('play')}Começar já</button></div><p class="dim">Fica em "Para ver". Só passa para "A ver" quando começarem.</p></div>`;
   if (!sheet.open) sheet.showModal();
 }
 // Quem pediu primeiro sabe do match ao abrir Hoje, uma só vez.
@@ -634,6 +638,7 @@ async function openSettings() {
   <h2 class="lb">Visual</h2><div class="looks" role="group" aria-label="Visual">${Object.entries(LOOKS).map(([k, [t, c]]) => `<button data-a="look" data-v="${k}" aria-pressed="${look() === k}"><i style="background:${c}"></i>${t}</button>`).join('')}</div>
   <div class="folds">
   ${fold('Conta', cloud ? esc(S.user?.email || '') : 'Só neste aparelho', cloud ? `<p>A lista é partilhada entre os dois. Nesta sessão está:</p>${whoBtns()}` + '<button class="btn" data-a="logout">Terminar sessão</button>' : '<p>A lista está só neste aparelho, sem partilha.</p>')}
+  ${cloud && !DEMO ? fold('Avisos de episódios', 'No telemóvel, quando sai um episódio', '<div id="avisos"><p class="dim">A ver o estado</p></div>') : ''}
   ${S.casaId ? fold('A nossa casa', US.map(([n]) => n).join(' e '), `<p>${joined() ? 'Estão os dois ligados à mesma lista.' : `${esc(other()?.n || 'A outra pessoa')} ainda não entrou. Manda-lhe o convite.`}</p><button class="btn pri wide" data-a="invite">${icon('ext')}Enviar convite</button><p class="dim">O convite serve para entrar nesta casa. Não o partilhem com mais ninguém.</p><p class="dim">${esc(S.casa?.por || 'Quem gere a app')} vê se estão a usar a app (quantos títulos têm e quando entraram), mas não vê o que está na vossa lista.</p>`) : ''}
   ${S.admin && !S.casaId ? fold('Convidar amigos', invs().length ? `${invs().length} ${invs().length === 1 ? 'convite' : 'convites'}` : 'Uma lista por casal', `<p>Escreve os nomes do casal. A app cria a lista deles e dá-te uma ligação para mandares.</p><form id="convite" class="casa">${person(1, '', 'Nome')}${person(2, '', 'E')}<p class="err" id="ierr" role="alert"></p><button class="btn pri wide">Criar convite</button></form>${invs().length ? `<h3 class="lb">As casas</h3><p class="hint">Vês se entraram e se usam a app. O que veem fica só com eles.</p><div id="casas">${invs().map((c) => `<div class="inv"><span><b>${esc(c.nomes.join(' e '))}</b><span class="dim">A ver o estado</span></span></div>`).join('')}</div>` : ''}`) : ''}
   ${fold('Sobre', `Versão de ${vText(VERSION)}`, `<p id="ver" class="dim">A ver se há uma mais recente</p><p>As sugestões aprendem com o que marcam, abrem, veem e passam à frente, os dois.${accuracy()}</p><p class="dim">Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Onde ver: JustWatch. Dias e horas: <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a> (CC BY-SA). Notas do IMDb e do Rotten Tomatoes: OMDb.</p>${DEMO || (S.casaId && !S.admin) ? '' : `<details class="keys"><summary>Trocar as chaves do catálogo</summary>${keyForm(m)}</details>`}`)}
@@ -657,7 +662,10 @@ function leave(sel, fn) {
 }
 const A = {
   mode(b) { if (!setMode(b.dataset.v)) return; render(true); if (S.tab === 'sug' && !S.sug) loadSug(); if (S.tab === 'deck' && !S.deck) loadDeck(); },
-  tab(b) { if (b.dataset.m) setMode(b.dataset.m); S.tab = b.dataset.v; S.step = 'base'; render(); if (S.tab === 'sug' && !S.sug) loadSug(); if (S.tab === 'deck' && !S.deck) loadDeck(); if (S.tab === 'hoje') { loadInfo(); tellMatch(); } },
+  tab(b) {
+    // "Já viram?" abre o lado de onde vêm as perguntas pendentes (o número no separador), se o lado atual não tiver nenhuma.
+    if (!b.dataset.m && b.dataset.v === 'deck') { const q = [...pending(), ...echoes()]; if (q.length && !q.some(ofMode)) setMode(isM(q[0].id) ? 'movie' : 'tv'); }
+    if (b.dataset.m) setMode(b.dataset.m); S.tab = b.dataset.v; S.step = 'base'; render(); if (S.tab === 'sug' && !S.sug) loadSug(); if (S.tab === 'deck' && !S.deck) loadDeck(); if (S.tab === 'hoje') { loadInfo(); tellMatch(); } },
   filter(b) { const { g, v } = b.dataset; S.f = { ...S.f, [g]: S.f[g] === v ? undefined : v }; S.seen.clear(); loadSug(true); },
   resetf() { S.f = {}; S.seen.clear(); loadSug(true); },
   more() { (S.sug || []).forEach((x) => { if (!S.meta.sig?.[x.id]?.o && !S.meta.sig?.[x.id]?.t) note(x, 'i'); }); loadSug(); }, resug() { loadSug(true); }, redeck() { loadDeck(); },
@@ -675,7 +683,23 @@ const A = {
   iam(b) { S.iam = b.dataset.v; try { localStorage.setItem(meKey(), S.iam); } catch { /* só nesta visita */ } claimMe(); sheet.close(); render(true); toast(`Olá, ${S.iam}`); if (S.joinedNow) { S.joinedNow = false; if (!joined()) setTimeout(welcome, 600); } },
   invite() { shareInvite(); },
   sendinv(b) { sendInv(invs()[+b.dataset.v]); },
-  plus(b) { const id = +b.dataset.id, s = S.shows[id], f = following(s.prog, S.info[id]); save(id, { prog: f }, `${s.title}: ${epCode(f)} visto`); },
+  // Um sinal imediato no botão antes de a lista mudar; no Android também uma vibração curta.
+  plus(b) {
+    const id = +b.dataset.id, s = S.shows[id], f = following(s.prog, S.info[id]);
+    if (b.classList.contains('vb') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      b.classList.add('ok'); b.disabled = true; navigator.vibrate?.(12);
+      setTimeout(() => save(id, { prog: f }, `${s.title}: ${epCode(f)} visto`), 380);
+    } else save(id, { prog: f }, `${s.title}: ${epCode(f)} visto`);
+  },
+  // Maratona: escolher até onde viram, sem marcar um a um.
+  many(b) {
+    const id = +b.dataset.id, s = S.shows[id], d = S.info[id], l = [];
+    for (let e = following(s.prog, d); l.length < 60 && idx(d, e.s, e.n) <= idx(d, d.last.s, d.last.n); e = following(e, d)) l.push(e);
+    openId = null; delete sheet.dataset.d;
+    sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="sb top"><h1>Até onde viram?</h1><p class="dim">${esc(s.title)}. Toquem no último episódio que viram.</p><div class="eps">${l.map((e) => `<button class="btn" data-a="upto" data-id="${id}" data-s="${e.s}" data-n="${e.n}">${epCode(e)}</button>`).join('')}</div></div>`;
+    if (!sheet.open) sheet.showModal();
+  },
+  upto(b) { const id = +b.dataset.id, p = { s: +b.dataset.s, n: +b.dataset.n }; sheet.close(); save(id, { prog: p }, `${S.shows[id].title}: vistos até ao ${epCode(p)}`); },
   caught(b) { const l = S.cur.last; if (l) save(+b.dataset.id, { prog: { s: l.s, n: l.n } }); },
   nope(b) { const id = +b.dataset.id; save(id, { status: 'no', rating: null }, `${S.cur.title} ${TXT.no}`); },
   mute(b) { const id = +b.dataset.id; save(id, { mute: +b.dataset.v }, `${S.shows[id].title}: não avisamos mais desta temporada`); },
@@ -708,8 +732,20 @@ const A = {
   undo() { undo?.(); undo = null; $('#toast').classList.remove('on'); },
   look(b) { look(b.dataset.v); document.querySelectorAll('.looks button').forEach((x) => x.setAttribute('aria-pressed', x === b)); },
   kiara() { kiara(); }, kagain(b) { kiara(+b.dataset.id); },
+  // Um match fica na lista para ver: só passa a "A ver" quando começarem mesmo.
+  mok(b) { const id = +b.dataset.id; sheet.close(); toast(`${known(id).title} fica em "Para ver"`); },
   kgo(b) { const id = +b.dataset.id, t = known(id).title; sheet.close(); if (isM(id)) save(id, { status: 'seen', rating: null }, `Bom filme! Depois digam o que acharam de ${t}`); else save(id, { status: 'watching' }, `${t} está em "A ver". Bom serão!`); },
-  close() { sheet.close(); }, settings() { openSettings().then(fillCasas); },
+  close() { sheet.close(); }, settings() { openSettings().then(() => { fillCasas(); fillAvisos(); }); },
+  async avisoOn(b) {
+    b.disabled = true; b.textContent = 'A ligar';
+    try {
+      const sub = await push.enable(S.pushKey);
+      await session.saveAviso({ sub: JSON.parse(JSON.stringify(sub)), casa: S.casaId || null, nome: me() || null, at: Date.now() });
+      toast('Avisos ligados neste telemóvel');
+    } catch (e) { toast(e.code === 'denied' ? 'Sem autorização para avisos. Podes ligá-la nos ajustes do telemóvel.' : 'Não foi possível ligar os avisos. Tenta outra vez.'); }
+    fillAvisos();
+  },
+  async avisoOff(b) { b.disabled = true; await push.disable().catch(() => {}); await session.dropAviso().catch(() => {}); toast('Avisos desligados'); fillAvisos(); },
   async dropcasa(b) {
     const c = invs()[+b.dataset.v];
     if (!confirm(`Tirar o acesso a ${c.nomes.join(' e ')}? A lista deles deixa de abrir e não dá para recuperar.`)) return;
@@ -926,6 +962,21 @@ function touchCasa(now) {
   }, now ? 0 : 4000);
 }
 const ago = (t) => { const d = Math.floor((Date.now() - t) / 864e5); return d < 1 ? 'hoje' : d === 1 ? 'ontem' : d < 14 ? `há ${d} dias` : d < 60 ? `há ${Math.round(d / 7)} semanas` : `há ${Math.round(d / 30)} meses`; };
+// Avisos: explica o que falta (ecrã principal, permissão) ou mostra o botão certo.
+async function fillAvisos() {
+  const box = $('#avisos'); if (!box) return;
+  const what = '<p>Avisamos quando sair um episódio novo de uma série que estão a ver. Mais nada.</p>';
+  if (!push.can()) {
+    box.innerHTML = what + (push.ios() && !push.standalone() ? '<p class="dim">No iPhone, os avisos só funcionam com a MJflix no ecrã principal. No Safari, toca em Share e depois em Add to Home Screen. Abre a MJflix pelo ícone novo e liga os avisos aqui.</p>' : '<p class="dim">Este browser não deixa receber avisos.</p>');
+    return;
+  }
+  S.pushKey ||= await session.pushKey();
+  if (!$('#avisos')) return;
+  if (!S.pushKey) { box.innerHTML = what + `<p class="dim">${S.admin ? 'Falta ligar os avisos do lado do servidor (o passo no GitHub).' : 'Os avisos ainda não estão disponíveis.'}</p>`; return; }
+  const on = await push.current().catch(() => null);
+  box.innerHTML = what + (Notification.permission === 'denied' ? '<p class="dim">Os avisos estão bloqueados para a MJflix. No iPhone, abre Settings, depois Notifications, depois MJflix, e liga Allow Notifications.</p>'
+    : on ? `<p class="dim">Ligados neste telemóvel.</p><button class="btn wide" data-a="avisoOff">${icon('x')}Desligar avisos</button>` : `<button class="btn pri wide" data-a="avisoOn">${icon('bell')}Ligar avisos</button>`);
+}
 // O painel de quem gere a app: uma linha por casal, com o estado e a atividade.
 async function fillCasas() {
   const box = $('#casas'); if (!box) return;
