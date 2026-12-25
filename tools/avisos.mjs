@@ -4,6 +4,8 @@ import admin from 'firebase-admin';
 import webpush from 'web-push';
 import crypto from 'node:crypto';
 
+// Enquanto o segredo não existir, sai sem erro, para o GitHub não mandar emails de falha.
+if (!process.env.FIREBASE_SA) { console.log('Falta o segredo FIREBASE_SA: avisos desligados.'); process.exit(0); }
 const sa = JSON.parse(process.env.FIREBASE_SA);
 admin.initializeApp({ credential: admin.credential.cert(sa) });
 const db = admin.firestore();
