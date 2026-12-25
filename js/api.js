@@ -144,18 +144,19 @@ export const ratings = async (imdb) => {
 export const airing = async (imdb) => {
   if (!imdb) return null;
   try {
-    return await cached('m:' + imdb, 8 * H, async () => {
+    return await cached('m2:' + imdb, 8 * H, async () => {
       const r = await fetch('https://api.tvmaze.com/lookup/shows?imdb=' + imdb);
       if (r.status === 404) return null;
       if (!r.ok) throw new Error('TVmaze ' + r.status);
       const s = await r.json();
-      const f = await fetch(`https://api.tvmaze.com/shows/${Number(s.id)}?embed=nextepisode`);
+      const f = await fetch(`https://api.tvmaze.com/shows/${Number(s.id)}?embed[]=nextepisode&embed[]=previousepisode`);
       if (!f.ok) throw new Error('TVmaze ' + f.status);
-      const j = await f.json(), n = j._embedded?.nextepisode;
+      const j = await f.json(), n = j._embedded?.nextepisode, p = j._embedded?.previousepisode;
       return {
         channel: (j.network || j.webChannel)?.name || null, country: j.network?.country?.name || null,
         days: j.schedule?.days || [], time: j.schedule?.time || '',
         next: n ? { s: n.season, n: n.number, name: n.name, stamp: n.airstamp, timed: !!n.airtime, date: n.airdate } : null,
+        prev: p ? { s: p.season, n: p.number, name: p.name, date: p.airdate } : null,
       };
     });
   } catch { return null; }
@@ -172,6 +173,14 @@ export async function full(id) {
     when = timed ? new Date(a.next.stamp) : new Date(a.next.date + 'T00:00');
     ep = { type: d.next && d.next.s === a.next.s && d.next.n === a.next.n ? d.next.type : null, ...a.next };
   } else if (d.next?.date) when = new Date(d.next.date + 'T00:00');
-  return { ...d, rating: r, airing: a, ep: when && { s: ep.s, n: ep.n, name: ep.name, type: ep.type, when: +when, timed } };
+  // O último episódio que já saiu: o TMDB às vezes atrasa-se, por isso conta também o TVmaze e a data do próximo.
+  const later = (x, y) => x && (!y || x.s > y.s || (x.s === y.s && x.n > y.n));
+  const today = new Date().toISOString().slice(0, 10);
+  let last = d.last;
+  if (later(a?.prev, last)) last = { ...a.prev, type: null };
+  if (d.next?.date && d.next.date < today && later(d.next, last)) last = d.next;
+  const counts = { ...d.counts };
+  if (last && (counts[last.s] || 0) < last.n) counts[last.s] = last.n;
+  return { ...d, last, counts, rating: r, airing: a, ep: when && { s: ep.s, n: ep.n, name: ep.name, type: ep.type, when: +when, timed } };
 }
 export const img = (p, w) => (p && /^\/[\w.-]+$/.test(p) ? `https://image.tmdb.org/t/p/${w}${p}` : null);

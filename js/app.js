@@ -202,7 +202,8 @@ function vHoje() {
     <span class="dim">${d.ep.timed ? hour(d.ep.when) + ', ' : ''}${esc(d.platforms[0] || d.airing?.channel || d.networks[0] || 'canal por confirmar')}</span>
     <span class="tags">${d.ep.type === 'finale' ? '<i class="tag fin">Último da temporada</i>' : ''}</span></span></button>`).join('')}</section>`).join('')}</div>
   ${wait ? '<div class="sk ep"></div>' : !first ? `<p class="lead">${act.length ? 'Nada do que estão a ver tem episódio novo nos próximos 7 dias.' : 'Não estão a seguir nenhuma série. Boa altura para começar uma.'}</p>` : ''}
-  ${late.length + rest.length ? `<section><h2 class="sec">Continuar a ver</h2><div class="goes">${[...late, ...rest].map(goRow).join('')}</div></section>` : ''}
+  ${late.length ? `<section><h2 class="sec">Continuar a ver <span class="cnt">${late.length}</span></h2><div class="shelf cws">${late.map(goCard).join('')}</div></section>` : ''}
+  ${rest.length ? `<section><h2 class="sec">Em dia</h2><div class="uptd">${rest.map(({ s, d }) => `<button class="ud" data-a="open" data-id="${s.id}"><b>${esc(s.title)}</b><span class="dim">${esc(nextLine(d).replace(/^Volta a /, 'volta a '))}</span>${icon('next')}</button>`).join('')}</div></section>` : ''}
   ${fresh.length ? `<section><h2 class="sec">Há temporada nova</h2><div class="goes">${fresh.map(newRow).join('')}</div></section>` : ''}
   ${want.filter((s) => !isM(s.id)).length ? `<section><h2 class="sec">À vossa espera</h2><div class="shelf">${want.filter((s) => !isM(s.id)).slice(0, 5).map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s)}<b>${esc(s.title)}</b>${wantTag(s)}</button>`).join('')}</div></section>` : ''}
   ${want.filter((s) => isM(s.id)).length ? `<section><h2 class="sec">Um filme para hoje?</h2><div class="shelf">${want.filter((s) => isM(s.id)).slice(0, 5).map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s)}<b>${esc(s.title)}</b>${wantTag(s)}</button>`).join('')}</div></section>` : ''}
@@ -216,6 +217,11 @@ function newSeason(s) {
   if (d.last?.s > s.upTo) return { t: s.upTo + 1, out: true, soon: true };
   if (d.next?.s > s.upTo && d.next.date) { const when = d.next.date + 'T00:00'; return { t: d.next.s, when, soon: inDays(when) <= 14 }; }
   return null;
+}
+// Um cartão por série com episódios por ver: o próximo episódio e o "Visto" à mão, sem descer o ecrã.
+function goCard({ s, d }) {
+  const n = behind(s, d), f = n && following(s.prog, d), aired = d?.last ? idx(d, d.last.s, d.last.n) : 0, seen = s.prog ? idx(d, s.prog.s, s.prog.n) : 0;
+  return `<div class="cw"><button class="pc" data-a="open" data-id="${s.id}">${poster(s, 'w342')}${f && aired ? `<span class="bar" aria-hidden="true"><i style="width:${Math.round((seen / aired) * 100)}%"></i></span>` : ''}<b>${esc(s.title)}</b>${f ? `<span class="nx">${epCode(f)} a seguir</span><span class="dim">${n === 1 ? 'Falta 1 episódio' : `Faltam ${n} episódios`}</span>` : '<span class="nx">Em que episódio vão?</span><span class="dim">Toquem para dizer</span>'}</button>${f ? `<button class="btn vb" data-a="plus" data-id="${s.id}" aria-label="Marcar ${epCode(f)} de ${esc(s.title)} como visto">${icon('check')}Visto</button>` : ''}</div>`;
 }
 function goRow({ s, d }) {
   const n = behind(s, d), f = n && following(s.prog, d);
