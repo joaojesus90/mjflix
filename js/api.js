@@ -47,29 +47,49 @@ export async function testOmdb(key) {
   if (!r.ok) throw new Error('OMDb ' + r.status);
 }
 
+// Filmes e séries vivem na mesma lista. Os filmes têm o número do TMDB somado a MOV, para nunca chocarem com as séries.
+export const MOV = 1e8;
+export const isMov = (id) => +id >= MOV;
+const tid = (id) => (isMov(id) ? +id - MOV : +id);
 const ids = (r) => r.genre_ids || (r.genres || []).map((g) => g.id);
-const slim = (r) => ({
-  tags: tagsOf(`${r.name} ${r.overview || ''}`, ids(r)), veto: Object.keys(THEMES).filter((k) => THEMES[k].not?.test(`${r.name} ${r.overview || ''}`)),
-  id: r.id, title: r.name, orig: r.original_name, year: +(r.first_air_date || '').slice(0, 4) || null, first: r.first_air_date || null,
-  genres: r.genre_ids || (r.genres || []).map((g) => g.id), poster: r.poster_path || null, lang: r.original_language || null,
-  vote: r.vote_average || 0, votes: r.vote_count || 0, pop: r.popularity || 0,
-});
-const many = (j) => (j.results || []).map(slim);
+const slim = (r, mov = r.media_type === 'movie') => {
+  const t = mov ? r.title : r.name, date = (mov ? r.release_date : r.first_air_date) || null;
+  return {
+    tags: tagsOf(`${t} ${r.overview || ''}`, ids(r)), veto: Object.keys(THEMES).filter((k) => THEMES[k].not?.test(`${t} ${r.overview || ''}`)),
+    id: mov ? MOV + r.id : r.id, kind: mov ? 'movie' : 'tv', title: t, orig: mov ? r.original_title : r.original_name, year: +(date || '').slice(0, 4) || null, first: date,
+    genres: ids(r), poster: r.poster_path || null, lang: r.original_language || null,
+    vote: r.vote_average || 0, votes: r.vote_count || 0, pop: r.popularity || 0,
+  };
+};
+const many = (j, mov) => (j.results || []).map((x) => slim(x, mov));
+const path = (mov) => (mov ? 'movie' : 'tv');
 
-export const search = (q, year) => cached(`s:${q}:${year || ''}`, 24 * H, async () =>
-  many(await tmdb('/search/tv', { query: q, ...(year ? { first_air_date_year: year } : {}) })));
+// Só séries, com o ano: usada para encontrar a lista inicial pelo nome.
+export const searchTv = (q, year) => cached(`s:${q}:${year || ''}`, 24 * H, async () =>
+  many(await tmdb('/search/tv', { query: q, ...(year ? { first_air_date_year: year } : {}) }), false));
+// Procura séries e filmes de uma vez.
+export const search = (q) => cached(`s2:${q}`, 24 * H, async () =>
+  (await tmdb('/search/multi', { query: q, include_adult: 'false' })).results.filter((x) => x.media_type === 'tv' || x.media_type === 'movie').map((x) => slim(x)));
 const keyword = (w) => cached('k:' + w, 720 * H, async () => (await tmdb('/search/keyword', { query: w })).results?.find((x) => x.name.toLowerCase() === w)?.id || 0);
 // Séries marcadas no TMDB com as palavras-chave de um tema.
-export async function themed(key, extra = {}) {
-  const t = THEMES[key], k = (await Promise.all(t.words.map((w) => keyword(w).catch(() => 0)))).filter(Boolean);
-  return k.length ? discover({ sort_by: 'popularity.desc', 'vote_count.gte': 40, ...(t.genre ? { with_genres: t.genre } : {}), ...extra, with_keywords: k.join('|') }) : [];
+export async function themed(key, extra = {}, mov) {
+  const t = THEMES[key];
+  if (mov && t.genre) return []; // os temas de reality não existem nos filmes
+  const k = (await Promise.all(t.words.map((w) => keyword(w).catch(() => 0)))).filter(Boolean);
+  return k.length ? discover({ sort_by: 'popularity.desc', 'vote_count.gte': 40, ...(t.genre ? { with_genres: t.genre } : {}), ...extra, with_keywords: k.join('|') }, mov) : [];
 }
-export const recs = (id) => cached('r:' + id, 72 * H, async () => many(await tmdb(`/tv/${id}/recommendations`)));
-export const trending = () => cached('tr', 12 * H, async () => many(await tmdb('/trending/tv/week')));
-export const discover = (p) => cached('d:' + JSON.stringify(p), 24 * H, async () => many(await tmdb('/discover/tv', { include_adult: 'false', ...p })));
+export const recs = (id) => cached('r:' + id, 72 * H, async () => many(await tmdb(`/${path(isMov(id))}/${tid(id)}/recommendations`), isMov(id)));
+export const trending = (mov) => cached('tr:' + path(mov), 12 * H, async () => many(await tmdb(`/trending/${path(mov)}/week`), mov));
+// Nos filmes, a data de estreia tem outro nome.
+export const discover = (p, mov) => cached(`d:${path(mov)}:${JSON.stringify(p)}`, 24 * H, async () => {
+  const q = { include_adult: 'false', ...p };
+  if (mov) for (const k of ['gte', 'lte']) if (q['first_air_date.' + k]) { q['primary_release_date.' + k] = q['first_air_date.' + k]; delete q['first_air_date.' + k]; }
+  return many(await tmdb('/discover/' + path(mov), q), mov);
+});
 
 export const details = (id) => cached('i:' + id, 8 * H, async () => {
-  const d = await tmdb('/tv/' + id, { append_to_response: 'external_ids,watch/providers,translations,videos,reviews', include_video_language: 'en,pt,null' });
+  const mov = isMov(id);
+  const d = await tmdb(`/${path(mov)}/${tid(id)}`, { append_to_response: `external_ids,watch/providers,translations,videos,reviews${mov ? ',credits' : ''}`, include_video_language: 'en,pt,null' });
   // O trailer mais antigo é o da estreia: convence sem estragar temporadas seguintes.
   const vids = (d.videos?.results || []).filter((v) => v.site === 'YouTube' && /^[\w-]{6,20}$/.test(v.key)).sort((a, b) => String(a.published_at).localeCompare(String(b.published_at)));
   const vid = vids.find((v) => v.type === 'Trailer' && v.official) || vids.find((v) => v.type === 'Trailer') || vids.find((v) => v.type === 'Teaser');
@@ -79,8 +99,20 @@ export const details = (id) => cached('i:' + id, 8 * H, async () => {
   const pt = d['watch/providers']?.results?.PT || {};
   const ep = (e) => e && { s: e.season_number, n: e.episode_number, name: e.name, date: e.air_date, type: e.episode_type };
   const last = ep(d.last_episode_to_air);
+  const base = {
+    ...slim(d, mov), overview, backdrop: d.backdrop_path || null,
+    imdb: d.external_ids?.imdb_id || d.imdb_id || null,
+    platforms: [...new Set([...(pt.flatrate || []), ...(pt.free || []), ...(pt.ads || [])].map((p) => p.provider_name))],
+    buy: [...new Set([...(pt.buy || []), ...(pt.rent || [])].map((p) => p.provider_name))],
+    trailer: vid ? vid.key : null,
+    reviews: (d.reviews?.results || []).filter((x) => x.content).slice(0, 3).map((x) => ({
+      who: x.author || 'Anónimo', score: x.author_details?.rating ?? null, id: /^[a-f0-9]{24}$/.test(x.id) ? x.id : null,
+      text: x.content.replace(/<[^>]+>|https?:\S+|[*_#>~`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240),
+    })),
+  };
+  if (mov) return { ...base, runtime: d.runtime || null, status: d.status, networks: [], counts: {}, director: (d.credits?.crew || []).find((c) => c.job === 'Director')?.name || null, cast: (d.credits?.cast || []).slice(0, 3).map((c) => c.name) };
   return {
-    ...slim(d), overview, backdrop: d.backdrop_path || null,
+    ...base,
     runtime: d.episode_run_time?.[0] || d.last_episode_to_air?.runtime || d.next_episode_to_air?.runtime || null,
     seasons: d.number_of_seasons, counts: Object.fromEntries((d.seasons || []).filter((x) => x.season_number > 0 && x.episode_count).map((x) => [x.season_number, x.episode_count])), episodes: d.number_of_episodes, status: d.status,
     networks: (d.networks || []).map((n) => n.name), imdb: d.external_ids?.imdb_id || null,
@@ -132,6 +164,7 @@ export const airing = async (imdb) => {
 // Próximo episódio: a hora do TVmaze, convertida para a hora local, tem prioridade sobre a data do TMDB.
 export async function full(id) {
   const d = await details(id);
+  if (isMov(id)) return { ...d, rating: await ratings(d.imdb), airing: null, ep: null };
   const [r, a] = await Promise.all([ratings(d.imdb), airing(d.imdb)]);
   let when = null, timed = false, ep = d.next;
   if (a?.next) {

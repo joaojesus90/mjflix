@@ -4,15 +4,23 @@ import { US } from './seeds.js';
 import { THEMES } from './themes.js';
 import { feats, chance, themesOf } from './learn.js';
 
-export const G = { 10759: 'ação', 16: 'animação', 35: 'comédia', 80: 'crime', 99: 'documentário', 18: 'drama', 10751: 'família', 10762: 'infantil', 9648: 'mistério', 10763: 'notícias', 10764: 'reality', 10765: 'ficção científica ou fantasia', 10766: 'novela', 10767: 'conversa', 10768: 'guerra e política', 37: 'western' };
-const SKIP = [10762, 10763, 10766, 10767];
+export const G = { 10759: 'ação', 16: 'animação', 35: 'comédia', 80: 'crime', 99: 'documentário', 18: 'drama', 10751: 'família', 10762: 'infantil', 9648: 'mistério', 10763: 'notícias', 10764: 'reality', 10765: 'ficção científica ou fantasia', 10766: 'novela', 10767: 'conversa', 10768: 'guerra e política', 37: 'western',
+  28: 'ação', 12: 'aventura', 14: 'fantasia', 27: 'terror', 36: 'história', 10402: 'música', 10749: 'romance', 878: 'ficção científica', 53: 'suspense', 10752: 'guerra', 10770: 'telefilme' };
+const SKIP = [10762, 10763, 10766, 10767, 10770];
+// Géneros das séries e o que lhes corresponde nos filmes, para o gosto de umas guiar a procura dos outros.
+const TV2MOV = { 10759: [28, 12], 10765: [878, 14], 10768: [10752], 9648: [9648, 53] };
+const asMov = (g) => TV2MOV[g] || (g === 10764 ? [] : [g]);
 export const isReality = (s) => (s.genres || []).includes(10764);
 export const MOODS = {
-  leve: { label: 'Leve', any: [35, 10751], not: [80, 10768, 9648] },
-  tenso: { label: 'Tenso', any: [80, 9648, 10759], not: [35] },
-  pensar: { label: 'Para pensar', any: [18, 10765, 99], not: [35, 10764] },
+  leve: { label: 'Leve', any: [35, 10751], not: [80, 10768, 9648], mov: [35, 10751, 16, 10749], movNot: [80, 27, 53, 10752] },
+  tenso: { label: 'Tenso', any: [80, 9648, 10759], not: [35], mov: [80, 9648, 53, 27, 28], movNot: [35, 10751] },
+  pensar: { label: 'Para pensar', any: [18, 10765, 99], not: [35, 10764], mov: [18, 878, 99, 36], movNot: [35] },
 };
+const MOOD = (m, mov) => m && (mov ? { any: m.mov, not: m.movNot } : m);
 export const LENGTHS = { curto: { label: 'Até 35 min', min: 1, max: 35 }, medio: { label: '36 a 55 min', min: 36, max: 55 }, longo: { label: 'Mais de 55 min', min: 56, max: 400 } };
+export const MOV_LENGTHS = { curto: { label: 'Até 1h30', min: 1, max: 95 }, medio: { label: '1h30 a 2h', min: 96, max: 125 }, longo: { label: 'Mais de 2h', min: 126, max: 400 } };
+export const lengthsOf = (mov) => (mov ? MOV_LENGTHS : LENGTHS);
+export const hm = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, '0') : ''}`);
 
 // O que só um viu conta, mas com menos peso do que o gosto dos dois.
 const SOLO = 0.4;
@@ -49,7 +57,7 @@ export function reason(c, d) {
   const also = both.includes('reality') ? ', também reality' : both.length ? `, também com ${join(both)}` : '';
   if (s.who) {
     const n = `${(US.find(([x]) => x === s.who)?.[1] || 'a').toUpperCase()} ${s.who}`;
-    return (s.rating === 3 ? `${n} adorou ${s.title}. Esta pode conquistar os dois.` : `Na linha de ${s.title}, que ${n[0].toLowerCase() + n.slice(1)} viu.`) + f;
+    return (s.rating === 3 ? `${n} adorou ${s.title}. ${api.isMov(c.id) ? 'Este' : 'Esta'} pode conquistar os dois.` : `Na linha de ${s.title}, que ${n[0].toLowerCase() + n.slice(1)} viu.`) + f;
   }
   const second = us.slice(1).find((x) => x.rating === 3);
   if (s.rating === 3 && s.status === 'seen') {
@@ -63,6 +71,14 @@ export function reason(c, d) {
 // Conversa para quem precisa de ser convencido: só factos que se podem confirmar.
 export function pitch(c, d) {
   const o = [], n = d.episodes, r = d.rating?.imdb;
+  if (api.isMov(d.id)) {
+    if (r >= 7.5) o.push(['star', `${r.toLocaleString('pt-PT', { minimumFractionDigits: 1 })} no IMDb${r >= 8.5 ? ', e isso é para muito poucos' : r >= 8 ? ', está entre os bons' : ''}.`]);
+    if (d.runtime) o.push(['moon', d.runtime <= 100 ? `Dura ${hm(d.runtime)}: cabe numa noite sem deitar tarde.` : `Dura ${hm(d.runtime)}. Escolham uma noite sem pressa.`]);
+    if (c.src?.length) o.push(['heart', reason(c)]);
+    else if (d.director) o.push(['heart', `Realizado por ${d.director}${d.cast?.length ? `, com ${join(d.cast.slice(0, 2))}` : ''}.`]);
+    if (o.length < 3 && d.platforms?.length) o.push(['play', `Está à mão: ${d.platforms[0]}.`]);
+    return o.slice(0, 3);
+  }
   if (r >= 7.5) o.push(['star', `${r.toLocaleString('pt-PT', { minimumFractionDigits: 1 })} no IMDb${r >= 8.5 ? ', e isso é para muito poucas' : r >= 8 ? ', está entre as boas' : ''}.`]);
   if (n && n <= 12) { const k = Math.ceil(n / 2); o.push(['moon', `São ${n} episódios${d.runtime ? ` de ${d.runtime} min` : ''}. A dois por noite, ${k === 1 ? 'uma noite chega' : `em ${k} noites está vista`}.`]); }
   else if (n) o.push(['moon', `${d.seasons > 1 ? `Tem ${d.seasons} temporadas` : `Tem ${n} episódios`}, mas basta um${d.runtime ? ` de ${d.runtime} min` : ''} para saberem se pega.`]);
@@ -73,6 +89,14 @@ export function pitch(c, d) {
   return o.slice(0, 3);
 }
 function fact(d) {
+  if (api.isMov(d.id)) {
+    const o = [], y = new Date().getFullYear();
+    if (d.runtime && d.runtime <= 100) o.push(`Dura ${hm(d.runtime)}, cabe numa noite.`);
+    if (d.year === y) o.push('Estreou este ano.');
+    if (d.rating?.imdb >= 8) o.push(`Tem ${d.rating.imdb.toLocaleString('pt-PT', { minimumFractionDigits: 1 })} no IMDb.`);
+    if (d.director) o.push(`Realizado por ${d.director}.`);
+    return o.length ? ' ' + vary(d.id, o) : '';
+  }
   const o = [], y = new Date().getFullYear(), min = (d.episodes || 0) * (d.runtime || 0), over = d.status === 'Ended' || d.status === 'Canceled';
   if (over && min && min <= 600) o.push(`São só ${d.episodes} episódios e já terminou, dá para um fim de semana.`);
   else if (over) o.push('Já terminou, podem ver tudo seguido.');
@@ -84,34 +108,38 @@ function fact(d) {
 
 const iso = (d) => d.toISOString().slice(0, 10);
 export async function rank(map, f = {}, brain) {
-  const shows = Object.values(map), prof = profile(shows);
-  const pos = shows.filter((s) => weight(s) > 0).sort((a, b) => weight(b) - weight(a)).slice(0, 14);
+  const mov = f.type === 'movie', all = Object.values(map), prof = profile(all);
+  // Recomendações parecidas só dentro do mesmo tipo: uma série puxa séries, um filme puxa filmes.
+  const pos = all.filter((s) => weight(s) > 0 && api.isMov(s.id) === mov).sort((a, b) => weight(b) - weight(a)).slice(0, 14);
   const pool = new Map();
   const add = (r, src, v) => {
-    if (map[r.id] || r.genres.some((g) => SKIP.includes(g)) || !r.genres.length) return;
+    if (map[r.id] || api.isMov(r.id) !== mov || r.genres.some((g) => SKIP.includes(g)) || !r.genres.length) return;
     if (r.first && r.first > iso(new Date())) return;
     const c = pool.get(r.id) || { ...r, src: [], link: 0 };
     if (src) { c.src.push({ s: src, v }); c.link += v; }
     pool.set(r.id, c);
   };
-  const top = Object.entries(prof).filter(([k, v]) => v > 0 && !SKIP.includes(+k)).sort((a, b) => b[1] - a[1]).map(([k]) => +k);
+  let top = Object.entries(prof).filter(([k, v]) => v > 0 && !SKIP.includes(+k)).sort((a, b) => b[1] - a[1]).map(([k]) => +k);
+  const TVG = [10759, 16, 35, 80, 99, 18, 10751, 9648, 10764, 10765, 10768, 37], MOV2TV = { 28: 10759, 12: 10759, 878: 10765, 14: 10765, 10752: 10768, 53: 9648 };
+  top = [...new Set(mov ? top.flatMap((g) => (g >= 10759 && g <= 10768 ? asMov(g) : [g])) : top.map((g) => MOV2TV[g] || g).filter((g) => TVG.includes(g)))];
   const year = iso(new Date(Date.now() - 365 * 864e5)), q = { sort_by: 'popularity.desc' };
   const want = [];
-  const real = f.kind === 'reality', fic = f.kind === 'ficcao';
-  const mood = MOODS[f.mood], len = LENGTHS[f.length];
+  const real = !mov && f.kind === 'reality', fic = !mov && f.kind === 'ficcao';
+  const mood = MOOD(MOODS[f.mood], mov), len = lengthsOf(mov)[f.length];
   const lim = len ? { 'with_runtime.gte': len.min, 'with_runtime.lte': len.max } : {};
   const genre = real ? '10764' : mood ? mood.any.join('|') : null;
   // Estreias do último ano nos géneros de que mais gostam, e o melhor de sempre quando há filtros.
   if (genre) {
-    want.push(api.discover({ ...q, ...lim, with_genres: genre, 'first_air_date.gte': year, 'vote_count.gte': 10 }));
-    want.push(api.discover({ ...q, ...lim, with_genres: genre, 'vote_count.gte': 150, 'vote_average.gte': 7 }));
+    want.push(api.discover({ ...q, ...lim, with_genres: genre, 'first_air_date.gte': year, 'vote_count.gte': mov ? 50 : 10 }, mov));
+    want.push(api.discover({ ...q, ...lim, with_genres: genre, 'vote_count.gte': mov ? 1000 : 150, 'vote_average.gte': 7 }, mov));
   } else {
-    top.slice(0, 3).forEach((g) => want.push(api.discover({ ...q, ...lim, with_genres: g, 'first_air_date.gte': year, 'vote_count.gte': 10 })));
-    if (len) want.push(api.discover({ ...q, ...lim, 'vote_count.gte': 200, 'vote_average.gte': 7.5 }));
+    top.slice(0, 3).forEach((g) => want.push(api.discover({ ...q, ...lim, with_genres: g, 'first_air_date.gte': year, 'vote_count.gte': mov ? 50 : 10 }, mov)));
+    // Nos filmes, os clássicos bem cotados contam tanto como as estreias.
+    if (len || mov) want.push(api.discover({ ...q, ...lim, ...(mov && top.length ? { with_genres: top.slice(0, 3).join('|') } : {}), 'vote_count.gte': mov ? 2000 : 200, 'vote_average.gte': 7.5 }, mov));
   }
-  want.push(api.trending());
-  const hot = themesOf(brain).filter((k) => THEMES[k] && !(fic && THEMES[k].genre === 10764));
-  const byTheme = await Promise.allSettled(hot.map((k) => api.themed(k, { ...lim, ...(genre && !THEMES[k].genre ? { with_genres: genre } : {}) })));
+  want.push(api.trending(mov));
+  const hot = themesOf(brain).filter((k) => THEMES[k] && !((fic || mov) && THEMES[k].genre === 10764));
+  const byTheme = await Promise.allSettled(hot.map((k) => api.themed(k, { ...lim, ...(genre && !THEMES[k].genre ? { with_genres: genre } : {}) }, mov)));
   const recs = await Promise.allSettled(pos.map((s) => api.recs(s.id)));
   const more = await Promise.allSettled(want);
   const bad = [...recs, ...more].find((x) => x.status === 'rejected');
@@ -140,7 +168,7 @@ export async function rank(map, f = {}, brain) {
 // Cinco de cada vez, variadas: não repete a mesma origem e, sem filtro, junta ficção e reality.
 export async function pick(list, f, skip, brain, n = 5, have = []) {
   // have: as que já estão no ecrã, para a variedade contar com elas.
-  const len = LENGTHS[f.length], out = [], used = {}, all = () => [...have, ...out], total = n + have.length;
+  const len = lengthsOf(f.type === 'movie')[f.length], out = [], used = {}, all = () => [...have, ...out], total = n + have.length;
   have.forEach((c) => { const o = c.src?.[0]?.s.id; if (o) used[o] = (used[o] || 0) + 1; });
   const rest = list.filter((c) => !skip.has(c.id));
   // Uma das cinco vem de fora do círculo habitual: a melhor que só lá chega pelo tema.

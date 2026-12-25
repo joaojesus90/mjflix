@@ -4,12 +4,16 @@ const DAY = 864e5;
 const bucket = (m) => (m <= 35 ? 'curto' : m <= 55 ? 'medio' : 'longo');
 
 // Características de uma série: géneros, temas, língua, época, duração, tamanho e plataforma.
+// Géneros dos filmes com par nas séries contam como o género da série, para o gosto passar de um lado para o outro.
+const MOV2TV = { 28: 10759, 12: 10759, 878: 10765, 14: 10765, 10752: 10768, 53: 9648 };
 export function feats(d) {
-  const f = (d.genres || []).map((g) => 'g:' + g);
+  const mov = d.kind === 'movie' || d.id >= 1e8;
+  const f = [...new Set((d.genres || []).map((g) => 'g:' + (mov ? MOV2TV[g] || g : g)))];
+  if (mov) f.push('k:filme');
   (d.tags || []).filter((t) => !d.veto?.includes(t)).forEach((t) => f.push('t:' + t));
   if (d.lang) f.push('l:' + d.lang);
   if (d.year) f.push('y:' + (d.year >= 2022 ? 'nova' : d.year >= 2012 ? 'meio' : 'antiga'));
-  if (d.runtime) f.push('r:' + bucket(d.runtime));
+  if (d.runtime) f.push('r:' + (mov ? (d.runtime <= 95 ? 'fcurto' : d.runtime <= 125 ? 'fmedio' : 'flongo') : bucket(d.runtime)));
   if (d.episodes) f.push('s:' + (d.episodes <= 12 ? 'curta' : d.episodes <= 45 ? 'media' : 'longa'));
   if (d.platforms?.length) f.push('p:' + d.platforms[0]);
   const v = d.votes || 0;
