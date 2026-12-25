@@ -547,7 +547,7 @@ function drawShow(d) {
   ${s?.status === 'seen' && s.who && me() && s.who !== me() ? `<p class="vote">${s.rating ? `${icon(REACT[s.rating][0])}${esc(said(s, s.rating))}` : `O voto é d${art(s.who)}. A pergunta aparece na sessão d${US.find((u) => u[0] === s.who)[1] === 'a' ? 'ela' : 'ele'}.`}</p>` : s?.status === 'seen' || s?.status === 'watching' ? `<div class="acts three">${[3, 2, 1].map((r) => react(d.id, r, 'srate', s.rating === r, s.who)).join('')}</div>` : ''}
   ${d.overview ? `<p class="ov">${esc(d.overview)}</p>` : ''}
   ${voices(d)}
-  ${seenNext(s, d)}${progress(s, d)}
+  ${progress(s, d)}
   <dl>${m ? dd('Estreia', d.first && esc(shortDay(d.first + 'T00:00'))) + dd('Realização', esc(d.director || '')) + dd('Com', esc((d.cast || []).join(', '))) : dd('Próximo episódio', ep)}${dd('Onde ver em Portugal', d.platforms.length ? esc(d.platforms.join(', ')) : 'Sem streaming conhecido' + (d.buy.length ? '. Comprar ou alugar: ' + esc(d.buy.slice(0, 3).join(', ')) : ''))}
   ${m ? '' : dd('Canal de origem', esc(a?.channel ? a.channel + (a.country ? ` (${a.country})` : '') : d.networks[0] || '')) + dd('Dia habitual', a?.days?.length ? esc(a.days.map((x) => DAYS[x] || x).join(', ')) + (a.country ? ', no país de origem' : '') : '')}</dl>
   ${d.imdb && !DEMO ? `<a class="lnk" href="https://www.imdb.com/title/${encodeURIComponent(d.imdb)}/" target="_blank" rel="noopener">${icon('ext')}Abrir no IMDb</a>` : ''}
@@ -567,9 +567,9 @@ function progress(s, d) {
   if (s.status === 'seen') return `<label class="sel">${s.who ? 'O que viu' : 'O que viram'}<select data-c="upto" data-id="${d.id}">${opt(top, s.part ? 0 : s.upTo || top, 'Tudo o que saiu')}${top > 1 ? opt(-1, s.part ? -1 : 0, 'Só algumas temporadas') : ''}${list(top - 1).reverse().map((n) => opt(n, s.part ? 0 : s.upTo || top, `Até à temporada ${n}`)).join('')}</select></label>`;
   if (s.status !== 'watching') return '';
   const p = s.prog || { s: 0, n: 0 }, ps = Math.min(p.s, top), max = ps === d.last?.s ? d.last.n : d.counts[ps] || 0, n = behind(s, d);
-  return `<h2 class="lb">Último episódio que viram</h2><div class="two"><label class="sel"><span class="vh">Temporada</span><select data-c="ps" data-id="${d.id}">${p.s ? '' : opt(0, 0, 'Temporada')}${list(top).map((x) => opt(x, ps, `Temporada ${x}`)).join('')}</select></label>
+  return `<h2 class="lb" id="prog">Último episódio que viram</h2><div class="two"><label class="sel"><span class="vh">Temporada</span><select data-c="ps" data-id="${d.id}">${p.s ? '' : opt(0, 0, 'Temporada')}${list(top).map((x) => opt(x, ps, `Temporada ${x}`)).join('')}</select></label>
   <label class="sel"><span class="vh">Episódio</span><select data-c="pn" data-id="${d.id}" ${p.s ? '' : 'disabled'}>${opt(0, p.n, 'Nenhum')}${list(max).map((x) => opt(x, Math.min(p.n, max), `Episódio ${x}`)).join('')}</select></label></div>
-  <p class="dim">${!s.prog ? 'Digam onde vão, e a app conta o que falta.' : n ? (n === 1 ? 'Falta 1 episódio.' : `Faltam ${n} episódios.`) : 'Estão em dia.'}</p>${!s.prog || n ? `<button class="btn" data-a="caught" data-id="${d.id}">${icon('check')}Já vimos tudo o que saiu</button>` : ''}`;
+  <p class="dim">${!s.prog ? 'Digam onde vão, e a app conta o que falta.' : n ? (n === 1 ? 'Falta 1 episódio.' : `Faltam ${n} episódios.`) : 'Estão em dia.'}</p>${seenNext(s, d)}${!s.prog || n ? `<button class="btn" data-a="caught" data-id="${d.id}">${icon('check')}Já vimos tudo o que saiu</button>` : ''}`;
 }
 // O próximo episódio, pronto a marcar, logo no topo da ficha (é aqui que o widget do iPhone vem dar).
 function seenNext(s, d) {
@@ -585,7 +585,8 @@ function deep() {
   const hit = Object.values(S.shows).filter((x) => slugOf(x.title || '') === m[1]).sort((a, b) => (b.status === 'watching') - (a.status === 'watching'))[0];
   if (!hit) return;
   history.replaceState(null, '', location.pathname + location.search);
-  openShow(+hit.id);
+  // Vindo do widget ou de um aviso: abre a série já no sítio de marcar o episódio.
+  Promise.resolve(openShow(+hit.id)).then(() => setTimeout(() => $('#sheet #prog')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 350));
 }
 window.addEventListener('hashchange', deep);
 // Um endereço com #gosto=tema,tema guarda o ponto de partida, sem mais perguntas.
