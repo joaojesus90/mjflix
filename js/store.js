@@ -50,9 +50,9 @@ export async function cloudSession(config, onUser) {
       return { id, codigo: c.codigo };
     },
     // Quem gere a app cria a lista de um casal amigo. Sai dela quando o casal entra.
-    async inviteCasa(pessoas) {
+    async inviteCasa(pessoas, extra = {}) {
       const id = code().slice(0, 12), codigo = code();
-      await fb.setDoc(fb.doc(db, 'casas', id), { pessoas, membros: [uid()], dono: uid(), codigo, at: Date.now() });
+      await fb.setDoc(fb.doc(db, 'casas', id), { pessoas, membros: [uid()], dono: uid(), codigo, at: Date.now(), ...extra });
       await fb.setDoc(fb.doc(db, 'casas', id, 'meta', 'app'), { seeded: true });
       return { casa: id, codigo };
     },
@@ -60,6 +60,8 @@ export async function cloudSession(config, onUser) {
       await fb.setDoc(fb.doc(db, 'casas', id), { membros: fb.arrayUnion(uid()), entrou: codigo }, { merge: true });
       await fb.setDoc(fb.doc(db, 'contas', uid()), { casa: id });
     },
+    // Só quem criou o convite pode apagar a casa: o casal perde o acesso à lista.
+    dropCasa: (id) => fb.deleteDoc(fb.doc(db, 'casas', id)),
     saveCasa: (id, patch) => fb.setDoc(fb.doc(db, 'casas', id), patch, { merge: true }),
     chaves: () => get('config', 'chaves').catch(() => null),
     setChaves: (k) => fb.setDoc(fb.doc(db, 'config', 'chaves'), k, { merge: true }),

@@ -497,6 +497,7 @@ function save(id, patch, text) {
   if (patch.status && old?.status !== patch.status) s.at = Date.now();
   S.ranked = null;
   Promise.resolve(store.put(s)).catch(() => toast('Não ficou guardado. Tentem outra vez.'));
+  touchCasa();
   if (patch.status && S.sug?.some((x) => x.id === id)) leaveSug(id);
   // A lista "Para ver" tem lugares contados: ao entrar mais uma, a mais antiga dá o lugar.
   let out = null;
@@ -627,8 +628,8 @@ async function openSettings() {
   <h2 class="lb">Visual</h2><div class="looks" role="group" aria-label="Visual">${Object.entries(LOOKS).map(([k, [t, c]]) => `<button data-a="look" data-v="${k}" aria-pressed="${look() === k}"><i style="background:${c}"></i>${t}</button>`).join('')}</div>
   <div class="folds">
   ${fold('Conta', cloud ? esc(S.user?.email || '') : 'Só neste aparelho', cloud ? `<p>A lista é partilhada entre os dois. Nesta sessão está:</p>${whoBtns()}` + '<button class="btn" data-a="logout">Terminar sessão</button>' : '<p>A lista está só neste aparelho, sem partilha.</p>')}
-  ${S.casaId ? fold('A nossa casa', US.map(([n]) => n).join(' e '), `<p>${joined() ? 'Estão os dois ligados à mesma lista.' : `${esc(other()?.n || 'A outra pessoa')} ainda não entrou. Manda-lhe o convite.`}</p><button class="btn pri wide" data-a="invite">${icon('ext')}Enviar convite</button><p class="dim">O convite serve para entrar nesta casa. Não o partilhem com mais ninguém.</p>`) : ''}
-  ${S.admin && !S.casaId ? fold('Convidar amigos', invs().length ? `${invs().length} ${invs().length === 1 ? 'convite' : 'convites'}` : 'Uma lista por casal', `<p>Escreve os nomes do casal. A app cria a lista deles e dá-te uma ligação para mandares. A lista é só deles: tu não a vês.</p><form id="convite" class="casa">${person(1, '', 'Nome')}${person(2, '', 'E')}<p class="err" id="ierr" role="alert"></p><button class="btn pri wide">Criar convite</button></form>${invs().map((c, i) => `<div class="inv"><span>${esc(c.nomes.join(' e '))}</span><button class="lnk" data-a="sendinv" data-v="${i}">${icon('ext')}Enviar outra vez</button></div>`).join('')}`) : ''}
+  ${S.casaId ? fold('A nossa casa', US.map(([n]) => n).join(' e '), `<p>${joined() ? 'Estão os dois ligados à mesma lista.' : `${esc(other()?.n || 'A outra pessoa')} ainda não entrou. Manda-lhe o convite.`}</p><button class="btn pri wide" data-a="invite">${icon('ext')}Enviar convite</button><p class="dim">O convite serve para entrar nesta casa. Não o partilhem com mais ninguém.</p><p class="dim">${esc(S.casa?.por || 'Quem gere a app')} vê se estão a usar a app (quantos títulos têm e quando entraram), mas não vê o que está na vossa lista.</p>`) : ''}
+  ${S.admin && !S.casaId ? fold('Convidar amigos', invs().length ? `${invs().length} ${invs().length === 1 ? 'convite' : 'convites'}` : 'Uma lista por casal', `<p>Escreve os nomes do casal. A app cria a lista deles e dá-te uma ligação para mandares.</p><form id="convite" class="casa">${person(1, '', 'Nome')}${person(2, '', 'E')}<p class="err" id="ierr" role="alert"></p><button class="btn pri wide">Criar convite</button></form>${invs().length ? `<h3 class="lb">As casas</h3><p class="hint">Vês se entraram e se usam a app. O que veem fica só com eles.</p><div id="casas">${invs().map((c) => `<div class="inv"><span><b>${esc(c.nomes.join(' e '))}</b><span class="dim">A ver o estado</span></span></div>`).join('')}</div>` : ''}`) : ''}
   ${fold('Sobre', `Versão de ${vText(VERSION)}`, `<p id="ver" class="dim">A ver se há uma mais recente</p><p>As sugestões aprendem com o que marcam, abrem, veem e passam à frente, os dois.${accuracy()}</p><p class="dim">Este produto usa a API do TMDB, mas não é aprovado nem certificado pelo TMDB. Onde ver: JustWatch. Dias e horas: <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a> (CC BY-SA). Notas do IMDb e do Rotten Tomatoes: OMDb.</p>${DEMO || (S.casaId && !S.admin) ? '' : `<details class="keys"><summary>Trocar as chaves do catálogo</summary>${keyForm(m)}</details>`}`)}
   </div></div>`;
   if (!sheet.open) sheet.showModal();
@@ -702,7 +703,18 @@ const A = {
   look(b) { look(b.dataset.v); document.querySelectorAll('.looks button').forEach((x) => x.setAttribute('aria-pressed', x === b)); },
   kiara() { kiara(); }, kagain(b) { kiara(+b.dataset.id); },
   kgo(b) { const id = +b.dataset.id, t = known(id).title; sheet.close(); if (isM(id)) save(id, { status: 'seen', rating: null }, `Bom filme! Depois digam o que acharam de ${t}`); else save(id, { status: 'watching' }, `${t} está em "A ver". Bom serão!`); },
-  close() { sheet.close(); }, settings() { openSettings(); }, async keys() { await openSettings(); sheet.querySelectorAll('details').forEach((x) => { if (x.matches('.keys') || x.querySelector('.keys')) x.open = true; }); }, reload() { location.reload(); },
+  close() { sheet.close(); }, settings() { openSettings().then(fillCasas); },
+  async dropcasa(b) {
+    const c = invs()[+b.dataset.v];
+    if (!confirm(`Tirar o acesso a ${c.nomes.join(' e ')}? A lista deles deixa de abrir e não dá para recuperar.`)) return;
+    try { await session.dropCasa(c.casa).catch((e) => { if (e.code !== 'not-found') throw e; }); await A.forget(b, true); toast(`${c.nomes.join(' e ')} já não têm acesso`); } catch { toast('Não foi possível tirar o acesso. Tenta outra vez.'); }
+  },
+  async forget(b, quiet) {
+    const c = invs()[+b.dataset.v], list = (S.acesso?.convites || []).filter((x) => x.casa !== c.casa);
+    await session.setAcesso({ convites: list }); S.acesso = { ...S.acesso, convites: list };
+    if (!quiet) toast(`${c.nomes.join(' e ')} saíram da lista`);
+    await openSettings(); sheet.querySelectorAll('details').forEach((x) => { if (x.querySelector('#casas')) x.open = true; }); fillCasas();
+  }, async keys() { await openSettings(); sheet.querySelectorAll('details').forEach((x) => { if (x.matches('.keys') || x.querySelector('.keys')) x.open = true; }); }, reload() { location.reload(); },
   async login() { try { S.msg = ''; await session.login(); } catch (e) { S.msg = e.code === 'auth/popup-blocked' ? 'O telemóvel bloqueou a janela do Google. Permitam janelas e tentem outra vez.' : e.code === 'auth/unauthorized-domain' ? 'Falta autorizar este endereço no Firebase, em Authentication, Settings, Authorized domains.' : 'A entrada não terminou. Tentem outra vez.'; render(); } },
   async logout() { if (sheet.open) sheet.close(); await session.logout(); },
 };
@@ -819,7 +831,7 @@ document.addEventListener('submit', async (e) => {
     if (plain(p[0].n) === plain(p[1].n)) { err.textContent = 'Os dois nomes têm de ser diferentes.'; return; }
     b.disabled = true; b.textContent = 'A criar'; err.textContent = '';
     try {
-      const c = await session.inviteCasa(p);
+      const c = await session.inviteCasa(p, { por: me() || (S.user?.displayName || '').split(' ')[0] || null });
       const list = [...(S.acesso?.convites || []), { ...c, nomes: p.map((x) => x.n), g2: p[1].g, at: Date.now() }];
       await session.setAcesso({ convites: list }); S.acesso = { ...S.acesso, convites: list };
       sheet.close(); toast(`Convite para ${p[0].n} e ${p[1].n} criado`); sendInv(list[list.length - 1]);
@@ -885,14 +897,42 @@ async function enterCasa() {
     }
   }
   if (!conta?.casa) { S.gate = 'sem-casa'; render(); return false; }
-  S.casa = await session.casa(conta.casa);
-  if (!S.casa) { S.gate = 'convite'; render(); return false; }
+  // Uma casa apagada já não se deixa ler: fica como quem ainda não tem convite.
+  S.casa = await session.casa(conta.casa).catch((e) => { if (e.code === 'permission-denied') return null; throw e; });
+  if (!S.casa) { S.gate = 'sem-casa'; render(); return false; }
   S.casaId = conta.casa; US.splice(0, US.length, ...S.casa.pessoas.map((p) => [p.n, p.g]));
   session.use(S.casaId); claimMe();
+  if (!S.casa.stats || Date.now() - S.casa.stats.at > 6 * 36e5) setTimeout(() => touchCasa(true), 3000);
   // Quem fez o convite sai da casa logo que o casal entra: a lista passa a ser só deles.
   const { dono, membros } = S.casa;
   if (dono !== S.user.uid && membros.includes(dono)) { S.casa.membros = membros.filter((x) => x !== dono); session.saveCasa(S.casaId, { membros: S.casa.membros }).catch(() => {}); }
   return true;
+}
+// Nas casas dos amigos, guarda só números (quantos títulos e quando usaram a app), nunca o que veem.
+let touchT;
+function touchCasa(now) {
+  if (!S.casaId) return;
+  clearTimeout(touchT);
+  touchT = setTimeout(() => {
+    const n = Object.values(S.shows).filter((x) => ['want', 'watching', 'seen'].includes(x.status)).length;
+    S.casa.stats = { n, at: Date.now() };
+    session.saveCasa(S.casaId, { stats: S.casa.stats }).catch(() => {});
+  }, now ? 0 : 4000);
+}
+const ago = (t) => { const d = Math.floor((Date.now() - t) / 864e5); return d < 1 ? 'hoje' : d === 1 ? 'ontem' : d < 14 ? `há ${d} dias` : d < 60 ? `há ${Math.round(d / 7)} semanas` : `há ${Math.round(d / 30)} meses`; };
+// O painel de quem gere a app: uma linha por casal, com o estado e a atividade.
+async function fillCasas() {
+  const box = $('#casas'); if (!box) return;
+  const l = invs(), got = await Promise.all(l.map((c) => session.casa(c.casa).then((x) => ({ ok: x }), (e) => ({ err: e.code || 'x' }))));
+  if (!$('#casas')) return;
+  const denied = got.some((g) => g.err === 'permission-denied');
+  box.innerHTML = (denied ? '<p class="hint">Para veres o estado de cada casa, falta atualizar as regras no Firebase.</p>' : '') + l.map((c, i) => {
+    const x = got[i].ok, inn = x ? x.pessoas.filter((p) => p.uid).map((p) => p.n) : [];
+    const state = got[i].err ? '' : !x ? 'Sem acesso' : inn.length === x.pessoas.length ? 'Os dois entraram' : inn.length ? `Só entrou ${x.pessoas.find((p) => p.uid).g} ${esc(inn[0])}` : 'Ainda ninguém entrou';
+    const use = x?.stats ? `${x.stats.n} ${x.stats.n === 1 ? 'título' : 'títulos'}, última vez ${ago(x.stats.at)}` : x && inn.length ? 'Ainda sem atividade registada' : '';
+    const dot = !x ? 'off' : inn.length === x.pessoas.length ? 'on' : 'half';
+    return `<div class="inv"><span><b>${esc(c.nomes.join(' e '))}</b>${state ? `<span class="dim"><i class="dot ${got[i].err ? '' : dot}" aria-hidden="true"></i>${state}${use ? `. ${use}` : ''}</span>` : ''}</span><span class="ia">${x && inn.length < x.pessoas.length || got[i].err ? `<button class="lnk" data-a="sendinv" data-v="${i}">${icon('ext')}Convite</button>` : ''}${x || got[i].err ? `<button class="lnk warn" data-a="dropcasa" data-v="${i}">Tirar acesso</button>` : `<button class="lnk" data-a="forget" data-v="${i}">Tirar da lista</button>`}</span></div>`;
+  }).join('');
 }
 // Guarda na casa quem é esta conta, para os votos irem para a pessoa certa.
 function claimMe() {

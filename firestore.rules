@@ -39,7 +39,8 @@ service cloud.firestore {
     match /contas/{uid} { allow read, write: if signed() && request.auth.uid == uid; }
 
     match /casas/{c} {
-      allow read: if signed() && request.auth.uid in resource.data.membros;
+      // Quem gere a app lê o documento da casa (nomes, quem entrou, números), nunca a lista.
+      allow read: if signed() && (request.auth.uid in resource.data.membros || admin());
       allow create: if signed()
         && (admin() || request.auth.token.email in get(/databases/$(database)/documents/config/acesso).data.amigos)
         && request.resource.data.membros == [request.auth.uid]
