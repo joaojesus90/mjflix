@@ -329,6 +329,8 @@ function vDeck() {
     : `<div class="acts">${[3, 2, 1].map((r) => react(c.id, r, 'rate', undefined, mine?.who)).join('')}${mine ? `<button class="btn re" data-a="skip" data-id="${c.id}">${icon('next')}<span>Decidir depois</span></button>` : `<button class="btn re" data-a="step" data-v="unseen">${icon('unseen')}<span>Não vimos</span></button>`}</div><div class="foot">${mine?.who || US.length < 2 ? '' : `<button class="lnk" data-a="step" data-v="solo">Só um de nós viu</button>`}${mine ? '' : `<button class="lnk" data-a="forgot" data-id="${c.id}">Não me lembro</button>`}${mine ? `<span class="dim">${left === 1 ? 'É a última' : `Faltam ${left}`}</span>` : ''}</div>`}</div></div>`;
 }
 function vLista() {
+  // Nos filmes não há "A ver": se a app abrir já em Filmes, a lista começa em "Para ver".
+  if (mov() && S.list === 'watching') S.list = 'want';
   const seg = mov() ? [['want', 'Para ver'], ['seen', 'Vistos']] : [['watching', 'A ver'], ['want', 'Para ver'], ['seen', 'Vistas']];
   const l = S.list === 'seen' ? byM('seen').sort((a, b) => !!near(b) - !!near(a) || (b.rating || 0) - (a.rating || 0)) : S.list === 'want' ? wanted().filter(ofMode) : byM(S.list);
   const empty = mov() ? { want: ['Nenhum filme à espera', 'Toquem em "Quero ver" num filme sugerido. Há 10 lugares, para a lista não crescer sem fim.'], seen: ['Ainda sem filmes vistos', 'Respondam em "Já viram?" e os vossos filmes aparecem aqui.'] }[S.list]
