@@ -44,7 +44,8 @@ let sent = 0;
 for (const doc of (await db.collection('avisos').get()).docs) {
   const a = doc.data(), done = { ...(a.sent || {}) }, news = [];
   const base = a.casa ? `casas/${a.casa}/shows` : 'shows';
-  const shows = (await db.collection(base).where('status', '==', 'watching').get()).docs.map((d) => d.data())
+  // As que estão a ver, e as que acabaram a temporada e esperam a seguinte.
+  const shows = [...(await db.collection(base).where('status', '==', 'watching').get()).docs, ...(await db.collection(base).where('wait', '==', true).get()).docs].map((d) => d.data())
     .filter((s) => s.id < 1e8 && (!s.who || !a.nome || s.who === a.nome));
   for (const s of shows) {
     const p = await prev(s.id);

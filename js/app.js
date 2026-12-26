@@ -215,6 +215,24 @@ function vHoje() {
   <div class="acts"><button class="btn pri" data-a="tab" data-v="sug" data-m="tv">${icon('spark')}Sugerir série</button><button class="btn" data-a="tab" data-v="sug" data-m="movie">${icon('film')}Sugerir filme</button></div>`;
 }
 // Temporada depois da última que viram. Só aparece em Hoje quando já saiu ou faltam até 14 dias.
+// Nova temporada com data até um ano: sobe nas vistas e ganha etiqueta. Mais longe, fica "à espera".
+const near = (s) => { const n = newSeason(s); return n && (n.out || inDays(n.when) <= 365) ? n : null; };
+function seasonTag(s) {
+  const n = near(s);
+  if (n) return `<span class="mk new">T${n.t} ${n.out ? 'já saiu' : 'a ' + shortDay(n.when)}</span>`;
+  if (s.over) return '<span class="mk">Terminou</span>';
+  if (s.wait && s.upTo) return `<span class="mk">À espera da T${s.upTo + 1}</span>`;
+  return '';
+}
+// Temporada acabada e nada marcado para a seguir: a série sai do Hoje e passa para as vistas.
+// Só decide com dados frescos do TVmaze, ou se o catálogo diz que a série acabou, para uma falha de rede não a mudar.
+const ended = (d) => /Ended|Canceled/i.test(d?.status || '');
+const finished = (s, d) => !!(d && s?.status === 'watching' && s.prog && !behind(s, d) && !(d.ep && d.ep.when > Date.now()) && !(d.next?.date && d.next.date >= new Date().toISOString().slice(0, 10)) && (d.airing || ended(d)));
+function finish(id) {
+  const s = S.shows[id], d = S.info[id];
+  if (!finished(s, d)) return;
+  save(id, { status: 'seen', rating: s.rating ?? null, wait: !ended(d), over: ended(d) }, ended(d) ? `${s.title} acabou. Passa para as vistas` : `${s.title}: temporada vista. Passa para as vistas até haver mais`);
+}
 function newSeason(s) {
   const d = S.last[s.id];
   if (s.who || !s.upTo || !d) return null;
@@ -312,14 +330,14 @@ function vDeck() {
 }
 function vLista() {
   const seg = mov() ? [['want', 'Para ver'], ['seen', 'Vistos']] : [['watching', 'A ver'], ['want', 'Para ver'], ['seen', 'Vistas']];
-  const l = S.list === 'seen' ? byM('seen').sort((a, b) => (b.rating || 0) - (a.rating || 0)) : S.list === 'want' ? wanted().filter(ofMode) : byM(S.list);
+  const l = S.list === 'seen' ? byM('seen').sort((a, b) => !!near(b) - !!near(a) || (b.rating || 0) - (a.rating || 0)) : S.list === 'want' ? wanted().filter(ofMode) : byM(S.list);
   const empty = mov() ? { want: ['Nenhum filme à espera', 'Toquem em "Quero ver" num filme sugerido. Há 10 lugares, para a lista não crescer sem fim.'], seen: ['Ainda sem filmes vistos', 'Respondam em "Já viram?" e os vossos filmes aparecem aqui.'] }[S.list]
     : { watching: ['Não estão a ver nada', 'Quando começarem uma série, marquem "A ver" e os episódios aparecem em Hoje.'], want: ['Lista por estrear', 'Toquem em "Quero ver" numa sugestão. Há 10 lugares, para a lista não crescer sem fim.'], seen: ['Ainda sem vistas', 'Respondam em "Já viram?" e as vossas séries aparecem aqui.'] }[S.list];
   return `${modeSw()}<h1>A nossa lista</h1>
   <label class="find">${icon('search')}<input id="q" type="search" placeholder="${mov() ? 'Procurar um filme' : 'Procurar uma série'}" value="${esc(S.q)}" autocomplete="off" enterkeyhint="search" aria-label="${mov() ? 'Procurar um filme para juntar' : 'Procurar uma série para juntar'}"></label>
   <div id="found">${vFound()}</div>
   <div id="mine" ${S.q.trim().length > 1 ? 'hidden' : ''}><div class="seg" role="group" aria-label="Lista">${seg.map(([k, t]) => `<button data-a="list" data-v="${k}" aria-pressed="${S.list === k}">${t} <span>${byM(k).length}</span></button>`).join('')}</div>
-  ${l.length ? `<div class="grid">${l.map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<b>${esc(s.title)}</b>${s.rating ? `<span class="mk ${REACT[s.rating][2]}">${icon(REACT[s.rating][0])}${esc(said(s, s.rating))}</span>` : s.status === 'seen' ? `<span class="mk">${s.who ? `Só ${esc(art(s.who))}, por avaliar` : 'Por avaliar'}</span>` : s.status === 'want' ? wantTag(s) : s.status === 'watching' && s.who ? `<span class="mk">Só ${esc(art(s.who))}</span>` : ''}${s.status === 'seen' && newSeason(s) ? `<span class="mk new">T${newSeason(s).t} ${newSeason(s).out ? 'já saiu' : 'a ' + shortDay(newSeason(s).when)}</span>` : ''}</button>`).join('')}</div>` : `<div class="empty"><h2>${empty[0]}</h2><p>${empty[1]}</p></div>`}</div>`;
+  ${l.length ? `<div class="grid">${l.map((s) => `<button class="pc" data-a="open" data-id="${s.id}">${poster(s, 'w342')}<b>${esc(s.title)}</b>${s.rating ? `<span class="mk ${REACT[s.rating][2]}">${icon(REACT[s.rating][0])}${esc(said(s, s.rating))}</span>` : s.status === 'seen' ? `<span class="mk">${s.who ? `Só ${esc(art(s.who))}, por avaliar` : 'Por avaliar'}</span>` : s.status === 'want' ? wantTag(s) : s.status === 'watching' && s.who ? `<span class="mk">Só ${esc(art(s.who))}</span>` : ''}${s.status === 'seen' ? seasonTag(s) : ''}</button>`).join('')}</div>` : `<div class="empty"><h2>${empty[0]}</h2><p>${empty[1]}</p></div>`}</div>`;
 }
 function vFound() {
   if (S.q.trim().length < 2) return '';
@@ -393,6 +411,7 @@ async function loadAll() {
   for (const s of by('watching')) {
     if (S.info[s.id] !== undefined) continue;
     try { S.info[s.id] = await api.full(s.id); } catch { S.info[s.id] = null; }
+    if (finished(S.shows[s.id], S.info[s.id])) finish(s.id);
     if (S.tab === 'hoje' && !S.gate) render(true);
   }
   for (const { id } of by('seen')) {
@@ -499,6 +518,7 @@ function save(id, patch, text) {
   if (patch.status === 'seen' && old?.status !== 'seen') s.ask = me();
   if (patch.status === 'seen' && old?.status !== 'seen') { s.upTo = null; s.part = false; delete S.last[id]; setTimeout(loadInfo, 400); }
   if (patch.status && !['seen', 'watching'].includes(patch.status)) s.who = null;
+  if (patch.status === 'watching') { s.wait = false; s.over = false; }
   if (patch.status === 'watching' && old?.status !== 'watching') {
     s.prog = old?.status === 'want' ? { s: 1, n: 0 } : old?.upTo ? { s: old.upTo, n: 999 } : null;
     delete S.info[id]; setTimeout(loadInfo, 400);
@@ -508,6 +528,7 @@ function save(id, patch, text) {
   S.ranked = null;
   Promise.resolve(store.put(s)).catch(() => toast('Não ficou guardado. Tentem outra vez.'));
   touchCasa();
+  if (patch.prog && finished(s, S.info[id])) setTimeout(() => finish(id), 1600);
   if (patch.status && S.sug?.some((x) => x.id === id)) leaveSug(id);
   // A lista "Para ver" tem lugares contados: ao entrar mais uma, a mais antiga dá o lugar.
   let out = null;
