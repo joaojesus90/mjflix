@@ -2,7 +2,7 @@ import { firebaseConfig } from '../config.js';
 import { SEEDS, US } from './seeds.js';
 import { localStore, cloudSession } from './store.js';
 import * as api from './api.js';
-import { rank, pick, reason, pitch, MOODS, lengthsOf, hm, G } from './model.js';
+import { rank, pick, reason, pitch, MOODS, lengthsOf, hm, G, likedOf, moreLike } from './model.js';
 import * as push from './push.js';
 import { icon } from './icons.js';
 import { THEMES } from './themes.js';
@@ -42,6 +42,9 @@ const mov = () => S.mode === 'movie';
 const ofMode = (s) => isM(s.id) === mov();
 // A nota mínima vale para os dois (fica guardada na lista partilhada).
 const minOf = (m = S.mode) => +(S.meta?.min?.[m] || 0);
+// Os títulos de que gostaram, com traços, guardados por lado (séries ou filmes) até a lista mudar.
+const likedBy = {};
+const liked = async () => { const k = S.mode + ':' + Object.keys(S.shows).length; return (likedBy[k] ||= likedOf(S.shows, mov()).catch(() => [])); };
 const F = () => ({ ...S.f, type: S.mode, min: minOf(), minReal: !!S.meta?.min?.real });
 // O artigo certo para cada título: "esta série", "este filme".
 const este = (id) => (isM(id) ? 'este' : 'esta');
@@ -443,7 +446,7 @@ async function loadSug(fresh) {
   if (S.tab === 'sug') render(true);
   try {
     S.ranked ||= await rank(active(), F(), think());
-    const r = await pick(S.ranked, F(), new Set([...S.seen, ...Object.keys(active()).map(Number)]), S.brain);
+    const r = await pick(S.ranked, { ...F(), liked: await liked() }, new Set([...S.seen, ...Object.keys(active()).map(Number)]), S.brain);
     if (me !== busy) return;
     S.sug = r; S.dry = r.length < 5; r.forEach((x) => S.seen.add(x.id));
   } catch (e) { if (me !== busy) return; S.sugErr = e; }
@@ -485,7 +488,7 @@ async function refill() {
   try {
     while (S.sug && S.sug.length < 5 && me === busy) {
       S.ranked ||= await rank(active(), F(), think());
-      const r = await pick(S.ranked, F(), new Set([...S.seen, ...Object.keys(active()).map(Number)]), S.brain, 1, S.sug);
+      const r = await pick(S.ranked, { ...F(), liked: await liked() }, new Set([...S.seen, ...Object.keys(active()).map(Number)]), S.brain, 1, S.sug);
       if (me !== busy || !r.length) break;
       if (S.sug.length >= 5) break;
       S.sug = [...S.sug, ...r]; r.forEach((x) => S.seen.add(x.id));
@@ -556,7 +559,34 @@ async function openShow(id) {
   if (!sheet.open) sheet.showModal();
   let d; try { d = await api.full(id); } catch { d = null; }
   if (openId !== id) return;
-  if (d) { if (S.shows[id]?.status === 'watching') S.info[id] = d; note(d, 'o'); drawShow(d); } else sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="empty"><h2>Não abriu</h2><p>Vejam a ligação e tentem outra vez.</p><button class="btn pri" data-a="open" data-id="${id}">Tentar outra vez</button></div>`;
+  if (d) { if (S.shows[id]?.status === 'watching') S.info[id] = d; note(d, 'o'); drawShow(d); extras(d); } else sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="empty"><h2>Não abriu</h2><p>Vejam a ligação e tentem outra vez.</p><button class="btn pri" data-a="open" data-id="${id}">Tentar outra vez</button></div>`;
+}
+// Saga e "Mais como esta" chegam depois da ficha abrir, e ficam guardados para não piscarem quando a ficha se redesenha.
+const EX = { saga: {}, more: {} };
+async function extras(d) {
+  const jobs = [];
+  if (d.coll && !EX.saga[d.id]) jobs.push(api.collection(d.coll.id).then((l) => { EX.saga[d.id] = { name: d.coll.name, parts: l }; }).catch(() => {}));
+  if (!EX.more[d.id]) jobs.push(moreLike(d, S.shows).then((l) => { EX.more[d.id] = l; }).catch(() => { EX.more[d.id] = []; }));
+  await Promise.all(jobs);
+  if (!sheet.open || S.cur?.id !== d.id) return;
+  const a = $('#saga'), b = $('#morelike');
+  if (a) a.innerHTML = sagaHtml(d); if (b) b.innerHTML = moreHtml(d);
+}
+const mini = (x, extra = '') => `<button class="pc" data-a="open" data-id="${x.id}">${poster(x)}<b>${esc(x.title)}</b>${extra}</button>`;
+function sagaHtml(d) {
+  const g = EX.saga[d.id]; if (!g || g.parts.length < 2) return '';
+  const seen = g.parts.filter((x) => S.shows[x.id]?.status === 'seen').length;
+  const next = g.parts.find((x) => x.id !== d.id && S.shows[x.id]?.status !== 'seen' && x.first && x.first <= new Date().toISOString().slice(0, 10));
+  const lastSeen = Math.max(-1, ...g.parts.map((x, i) => (S.shows[x.id]?.status === 'seen' ? i : -1)));
+  const label = next && g.parts.indexOf(next) < lastSeen ? 'Falta ver' : 'A seguir';
+  return `<h2 class="lb">Saga ${esc(g.name)}</h2><p class="dim">${seen ? `Viram ${seen} de ${g.parts.length}.` : `${g.parts.length} filmes.`}${next ? ` ${label}: ${esc(next.title)}.` : ''}</p>
+  <div class="shelf mini">${g.parts.map((x, i) => mini(x, `<span class="mk${S.shows[x.id]?.status === 'seen' ? ' new' : ''}">${x.id === d.id ? 'Este' : S.shows[x.id]?.status === 'seen' ? 'Visto' : x.first && x.first > new Date().toISOString().slice(0, 10) ? 'Em breve' : `Parte ${i + 1}`}</span>`)).join('')}</div>`;
+}
+function moreHtml(d) {
+  const l = EX.more[d.id];
+  if (l === undefined) return `<h2 class="lb">Mais como ${isM(d.id) ? 'este' : 'esta'}</h2><div class="shelf mini">${'<div class="sk pc"></div>'.repeat(3)}</div>`;
+  if (!l.length) return '';
+  return `<h2 class="lb">Mais como ${isM(d.id) ? 'este' : 'esta'}</h2><div class="shelf mini">${l.map((x) => mini(x, ['want', 'watching', 'seen'].includes(S.shows[x.id]?.status) ? '<span class="mk">Na lista</span>' : '')).join('')}</div>`;
 }
 function drawShow(d) {
   const s = S.shows[d.id], a = d.airing, u = api.img(d.backdrop, 'w1280');
@@ -575,6 +605,7 @@ function drawShow(d) {
   ${d.overview ? `<p class="ov">${esc(d.overview)}</p>` : ''}
   ${voices(d)}
   ${progress(s, d)}
+  <div id="saga">${sagaHtml(d)}</div><div id="morelike">${moreHtml(d)}</div>
   <dl>${m ? dd('Estreia', d.first && esc(shortDay(d.first + 'T00:00'))) + dd('Realização', esc(d.director || '')) + dd('Com', esc((d.cast || []).join(', '))) : dd('Próximo episódio', ep)}${dd('Onde ver em Portugal', d.platforms.length ? esc(d.platforms.join(', ')) : 'Sem streaming conhecido' + (d.buy.length ? '. Comprar ou alugar: ' + esc(d.buy.slice(0, 3).join(', ')) : ''))}
   ${m ? '' : dd('Canal de origem', esc(a?.channel ? a.channel + (a.country ? ` (${a.country})` : '') : d.networks[0] || '')) + dd('Dia habitual', a?.days?.length ? esc(a.days.map((x) => DAYS[x] || x).join(', ')) + (a.country ? ', no país de origem' : '') : '')}</dl>
   ${d.imdb && !DEMO ? `<a class="lnk" href="https://www.imdb.com/title/${encodeURIComponent(d.imdb)}/" target="_blank" rel="noopener">${icon('ext')}Abrir no IMDb</a>` : ''}

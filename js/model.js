@@ -1,5 +1,6 @@
 // O modelo de gosto: pesos por resposta, proximidade entre séries e géneros, qualidade e novidade.
 import * as api from './api.js';
+import { traitsOf, rarity, likeness, traitReason } from './traits.js';
 import { US } from './seeds.js';
 import { THEMES } from './themes.js';
 import { feats, chance, themesOf } from './learn.js';
@@ -141,11 +142,27 @@ export async function rank(map, f = {}, brain) {
   const hot = themesOf(brain).filter((k) => THEMES[k] && !((fic || mov) && THEMES[k].genre === 10764));
   const byTheme = await Promise.allSettled(hot.map((k) => api.themed(k, { ...lim, ...(genre && !THEMES[k].genre ? { with_genres: genre } : {}) }, mov)));
   const recs = await Promise.allSettled(pos.map((s) => api.recs(s.id)));
+  // Sagas: a parte seguinte de um filme de que gostaram, se já estreou e ainda não está na lista.
+  const sagas = [];
+  if (mov) {
+    const ds = await Promise.allSettled(pos.map((s) => api.details(s.id)));
+    const seenColl = new Map();
+    ds.forEach((r, i) => { const c = r.value?.coll; if (c && !seenColl.has(c.id)) seenColl.set(c.id, { c, s: pos[i] }); });
+    const parts = await Promise.allSettled([...seenColl.values()].map(({ c }) => api.collection(c.id)));
+    [...seenColl.values()].forEach(({ c, s }, i) => {
+      const l = parts[i].value || [], seen = l.map((x, k) => (map[x.id]?.status === 'seen' ? k : -1)).filter((k) => k >= 0), last = Math.max(...seen, l.findIndex((x) => x.id === s.id));
+      // A parte seguinte; se já viram as seguintes, a que ficou para trás.
+      const ok = (x) => !map[x.id] && x.first && x.first <= iso(new Date());
+      const after = l.slice(last + 1).find(ok), before = l.slice(0, last).find(ok);
+      if (after || before) sagas.push({ next: after || before, c, after: l[last] || s, s, back: !after });
+    });
+  }
   const more = await Promise.allSettled(want);
   const bad = [...recs, ...more].find((x) => x.status === 'rejected');
   if (bad && (bad.reason instanceof api.KeyError || [...recs, ...more].every((x) => x.status === 'rejected'))) throw bad.reason;
   recs.forEach((r, i) => r.value?.forEach((x, n) => add(x, pos[i], weight(pos[i]) / (1 + n * 0.12))));
   more.forEach((r) => r.value?.forEach((x) => add(x)));
+  sagas.forEach(({ next, c, after, s, back }) => { add(next, s, weight(s) * 1.6); const x = pool.get(next.id); if (x) x.saga = { name: c.name, after: after.title, back }; });
 
   const tag = {};
   byTheme.forEach((r, i) => r.value?.forEach((x) => { if (!x.veto?.includes(hot[i])) { add(x); (tag[x.id] ||= []).push(hot[i]); } }));
@@ -171,6 +188,8 @@ export async function pick(list, f, skip, brain, n = 5, have = []) {
   const len = lengthsOf(f.type === 'movie')[f.length], out = [], used = {}, all = () => [...have, ...out], total = n + have.length;
   have.forEach((c) => { const o = c.src?.[0]?.s.id; if (o) used[o] = (used[o] || 0) + 1; });
   const rest = list.filter((c) => !skip.has(c.id));
+  // A continuação de uma saga de que gostaram passa à frente: é a sugestão mais óbvia de todas.
+  rest.sort((a, b) => !!b.saga - !!a.saga);
   // Uma das cinco vem de fora do círculo habitual: a melhor que só lá chega pelo tema.
   if (!f.kind && !f.mood) {
     const i = rest.findIndex((c) => c.th?.length && !c.src.length);
@@ -178,6 +197,8 @@ export async function pick(list, f, skip, brain, n = 5, have = []) {
   }
   // Nota mínima escolhida nas Definições. Sem nota ainda (estreias), passa. Os reality podem ficar de fora do mínimo.
   const low = (c) => { const m = f.min && !(f.minReal === false && isReality(c)) ? f.min : 0; return m && c.votes >= 300 && c.vote < m - 1; };
+  // Os títulos de que gostaram, com os seus traços, para comparar com cada candidato.
+  const liked = (f.liked || []).map((x) => ({ s: x.s, t: traitsOf(x.d) })).filter((x) => x.t.length);
   const take = async (c) => {
     if (low(c)) return false; // o TMDB já mostra que fica muito abaixo: nem vale a pena perguntar ao IMDb
     let d; try { d = await api.full(c.id); } catch (e) { if (e instanceof api.KeyError) throw e; return false; }
@@ -187,7 +208,16 @@ export async function pick(list, f, skip, brain, n = 5, have = []) {
     if (m && score != null && score < m) return false;
     const o = c.src[0]?.s.id; if (o) used[o] = (used[o] || 0) + 1;
     const tags = [...new Set([...c.tags, ...(d.tags || [])])], x = { ...c, ...d, tags };
-    out.push({ ...x, p: chance(brain, feats(x), c.link), why: reason(c, d) });
+    let near = null;
+    if (liked.length) {
+      const mine = traitsOf(d), idf = rarity([...liked.map((l) => l.t), mine]);
+      for (const l of liked) { const k = likeness(mine, l.t, idf); if (!near || k.s > near.k.s) near = { s: l.s, k }; }
+    }
+    const tr = near && near.k.s >= 3 ? traitReason(near.k.why, near.s, f.type === 'movie') : '';
+    const fx = (t) => { const x = fact(d); return t.includes(x.trim().replace(/^Realizado por .*/, '§')) || /^ Realizado por/.test(x) && /realizador/.test(t) ? '' : x; };
+    const sg = c.saga && (c.saga.back ? `Vem antes de ${c.saga.after}, na saga ${c.saga.name}. Falta-vos esta parte.` : `A seguir a ${c.saga.after}, na saga ${c.saga.name}.`);
+    const why = sg ? sg + fx(sg) : tr ? tr + fx(tr) : reason(c, d);
+    out.push({ ...x, p: chance(brain, feats(x), c.link), why, sim: near ? Math.min(near.k.s, 12) : 0 });
     return true;
   };
   const mixed = !f.kind && !f.mood;
@@ -202,5 +232,19 @@ export async function pick(list, f, skip, brain, n = 5, have = []) {
     tries++; await take(c);
   }
   for (const c of rest) { if (out.length >= n || tries > 50 + cap) break; if (!out.some((x) => x.id === c.id)) { tries++; await take(c); } }
-  return out.sort((a, b) => b.p - a.p);
+  return out.sort((a, b) => (b.p + b.sim * 0.006) - (a.p + a.sim * 0.006));
+}
+// Os títulos de que gostaram, com o detalhe que os traços precisam (vem da memória, quase sempre sem novos pedidos).
+export async function likedOf(map, mov) {
+  const l = Object.values(map).filter((s) => weight(s) > 0 && api.isMov(s.id) === mov).sort((a, b) => weight(b) - weight(a)).slice(0, 14);
+  const ds = await Promise.allSettled(l.map((s) => api.details(s.id)));
+  return l.map((s, i) => ({ s, d: ds[i].value })).filter((x) => x.d);
+}
+// "Mais como esta": as recomendações do TMDB, ordenadas pelo que partilham com este título.
+export async function moreLike(d, map) {
+  const recs = (await api.recs(d.id).catch(() => [])).filter((r) => map[r.id]?.status !== 'no').slice(0, 12);
+  const ds = await Promise.allSettled(recs.map((r) => api.details(r.id)));
+  const mine = traitsOf(d), sets = ds.map((x) => traitsOf(x.value)), idf = rarity([mine, ...sets]);
+  return recs.map((r, i) => ({ ...r, poster: ds[i].value?.poster || r.poster, sim: likeness(mine, sets[i], idf).s + (12 - i) * 0.15 }))
+    .sort((a, b) => b.sim - a.sim).slice(0, 8);
 }

@@ -23,8 +23,15 @@ const M = [
   [103, 'Dune: Part Two', 2024, [878, 12], 166, 'Max', 8.5], [104, 'The Grand Budapest Hotel', 2014, [35, 18], 100, 'Disney Plus', 8.1],
   [105, 'Gone Girl', 2014, [9648, 53, 18], 149, 'Disney Plus', 8.1], [106, 'Arrival', 2016, [18, 878, 9648], 116, 'Netflix', 7.9],
   [107, 'Glass Onion', 2022, [35, 80, 9648], 139, 'Netflix', 7.1], [108, 'Everything Everywhere All at Once', 2022, [28, 12, 878], 139, '', 7.8],
+  [109, 'Dune', 2021, [878, 12], 155, 'Max', 8.0],
 ];
-const RM = { 101: [107, 105], 106: [103, 108], 104: [102], 105: [101] };
+// Sagas de exemplo e traços (palavras-chave, quem cria, quem entra) para as comparações.
+const SAGA = { 1: { name: 'Knives Out Collection', parts: [101, 107] }, 2: { name: 'Dune Collection', parts: [109, 103] } };
+const sagaOf = (id) => Object.entries(SAGA).find(([, v]) => v.parts.includes(id));
+const KW = { 101: ['murder', 'detective', 'whodunit', 'family secrets'], 107: ['murder', 'detective', 'whodunit', 'island'], 105: ['marriage', 'missing person', 'murder'], 109: ['desert', 'prophecy', 'space opera'], 103: ['desert', 'prophecy', 'space opera', 'revenge'], 106: ['alien', 'linguistics', 'time'] };
+const MAKER = { 101: 'Rian Johnson', 107: 'Rian Johnson', 109: 'Denis Villeneuve', 103: 'Denis Villeneuve', 106: 'Denis Villeneuve', 105: 'David Fincher' };
+const STARS = { 101: ['Daniel Craig', 'Ana de Armas'], 107: ['Daniel Craig', 'Janelle Monáe'], 109: ['Timothée Chalamet', 'Zendaya'], 103: ['Timothée Chalamet', 'Zendaya'], 106: ['Amy Adams'], 105: ['Rosamund Pike', 'Ben Affleck'] };
+const RM = { 101: [107, 105, 106], 106: [103, 108, 109], 104: [102], 105: [101, 107], 109: [106, 103, 108], 103: [109, 106] };
 const byM = (id) => M.find((d) => d[0] === +id);
 const sm = (d) => ({ id: d[0], media_type: 'movie', title: d[1], original_title: d[1], release_date: d[2] + '-05-01', genre_ids: d[3], poster_path: window.OQV_IMG ? `/p${d[0]}.jpg` : null, vote_average: d[6], vote_count: 9000, popularity: 60 });
 const R = { 13: [21, 27, 28, 30], 10: [28, 21, 27], 11: [24, 25, 28], 12: [22, 32, 29], 8: [22, 29], 9: [25, 30], 14: [31, 30, 25], 1: [26, 23], 2: [23, 26], 7: [25, 31], 15: [24], 16: [24] };
@@ -38,11 +45,12 @@ export function answer(url) {
     if (p === '/search/keyword') return ok({ results: [{ id: { eroticism: 901, dating: 902 }[q.get('query')] || 900, name: q.get('query') }] });
     if (q.get('with_keywords')) return ok({ results: (q.get('with_keywords').includes('901') ? [31] : q.get('with_keywords').includes('902') ? [26] : []).map((i) => sl(by(i))) });
     if (p === '/search/multi') { const s = q.get('query').toLowerCase(); return ok({ results: [...D.filter((d) => d[1].toLowerCase().includes(s)).map((d) => ({ ...sl(d), media_type: 'tv' })), ...M.filter((d) => d[1].toLowerCase().includes(s)).map(sm), { id: 1, media_type: 'person', name: 'Pessoa' }] }); }
+    if (p.startsWith('/collection/')) { const g = SAGA[p.split('/')[2]]; return g ? ok({ name: g.name, parts: g.parts.map((i) => sm(byM(i))) }) : ok({}, 404); }
     if (p.startsWith('/movie/') || p.startsWith('/discover/movie') || p.startsWith('/trending/movie')) {
       if (p.endsWith('/recommendations')) return ok({ results: (RM[p.split('/')[2]] || []).map((i) => sm(byM(i))) });
       if (!p.startsWith('/movie/')) { const g = (q.get('with_genres') || '').split('|').filter(Boolean).map(Number); return ok({ results: M.filter((d) => !g.length || d[3].some((x) => g.includes(x))).map(sm) }); }
       const d = byM(p.split('/')[2]); if (!d) return ok({}, 404);
-      return ok({ ...sm(d), genres: d[3].map((id) => ({ id })), genre_ids: undefined, runtime: d[4], status: 'Released', imdb_id: 'tt' + d[0], backdrop_path: window.OQV_IMG ? `/b${d[0]}.jpg` : null, videos: { results: [] }, reviews: { results: [] }, credits: { crew: [{ job: 'Director', name: 'Realizador de exemplo' }], cast: [{ name: 'Atriz de exemplo' }, { name: 'Ator de exemplo' }] }, overview: 'Aqui aparece a sinopse verdadeira, vinda do TMDB, quando a app estiver ligada.', translations: { translations: [] }, 'watch/providers': { results: { PT: { flatrate: d[5] ? [{ provider_name: d[5] }] : [] } } } });
+      return ok({ ...sm(d), genres: d[3].map((id) => ({ id })), genre_ids: undefined, runtime: d[4], status: 'Released', imdb_id: 'tt' + d[0], backdrop_path: window.OQV_IMG ? `/b${d[0]}.jpg` : null, videos: { results: [] }, reviews: { results: [] }, credits: { crew: [{ job: 'Director', name: MAKER[d[0]] || 'Realizador de exemplo' }], cast: (STARS[d[0]] || ['Atriz de exemplo']).map((name) => ({ name })) }, keywords: { keywords: (KW[d[0]] || []).map((name) => ({ name })) }, belongs_to_collection: sagaOf(d[0]) ? { id: +sagaOf(d[0])[0], name: sagaOf(d[0])[1].name } : null, overview: 'Aqui aparece a sinopse verdadeira, vinda do TMDB, quando a app estiver ligada.', translations: { translations: [] }, 'watch/providers': { results: { PT: { flatrate: d[5] ? [{ provider_name: d[5] }] : [] } } } });
     }
     if (p === '/search/tv') { const s = q.get('query').toLowerCase(); return ok({ results: D.filter((d) => d[1].toLowerCase().includes(s)).map(sl) }); }
     if (p.endsWith('/recommendations')) return ok({ results: (R[p.split('/')[2]] || []).map((i) => sl(by(i))) });

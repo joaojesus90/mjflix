@@ -87,9 +87,9 @@ export const discover = (p, mov) => cached(`d:${path(mov)}:${JSON.stringify(p)}`
   return many(await tmdb('/discover/' + path(mov), q), mov);
 });
 
-export const details = (id) => cached('i:' + id, 8 * H, async () => {
+export const details = (id) => cached('i2:' + id, 8 * H, async () => {
   const mov = isMov(id);
-  const d = await tmdb(`/${path(mov)}/${tid(id)}`, { append_to_response: `external_ids,watch/providers,translations,videos,reviews${mov ? ',credits' : ''}`, include_video_language: 'en,pt,null' });
+  const d = await tmdb(`/${path(mov)}/${tid(id)}`, { append_to_response: 'external_ids,watch/providers,translations,videos,reviews,credits,keywords', include_video_language: 'en,pt,null' });
   // O trailer mais antigo é o da estreia: convence sem estragar temporadas seguintes.
   const vids = (d.videos?.results || []).filter((v) => v.site === 'YouTube' && /^[\w-]{6,20}$/.test(v.key)).sort((a, b) => String(a.published_at).localeCompare(String(b.published_at)));
   const vid = vids.find((v) => v.type === 'Trailer' && v.official) || vids.find((v) => v.type === 'Trailer') || vids.find((v) => v.type === 'Teaser');
@@ -99,7 +99,16 @@ export const details = (id) => cached('i:' + id, 8 * H, async () => {
   const pt = d['watch/providers']?.results?.PT || {};
   const ep = (e) => e && { s: e.season_number, n: e.episode_number, name: e.name, date: e.air_date, type: e.episode_type };
   const last = ep(d.last_episode_to_air);
+  // Traços para comparar títulos: palavras-chave, quem cria, quem entra, estúdio e saga. Nunca aparecem como lista, só nas razões.
+  const traits = {
+    kw: (mov ? d.keywords?.keywords : d.keywords?.results || []).map((k) => k.name).slice(0, 30),
+    makers: mov ? (d.credits?.crew || []).filter((c) => c.job === 'Director').map((c) => c.name).slice(0, 2) : (d.created_by || []).map((c) => c.name).slice(0, 3),
+    stars: (d.credits?.cast || []).slice(0, 5).map((c) => c.name),
+    studio: (d.production_companies || []).slice(0, 2).map((c) => c.name),
+    coll: mov && d.belongs_to_collection ? { id: d.belongs_to_collection.id, name: d.belongs_to_collection.name.replace(/\s*[-–]?\s*(Collection|Coleção)$/i, '') } : null,
+  };
   const base = {
+    ...traits,
     ...slim(d, mov), overview, backdrop: d.backdrop_path || null,
     imdb: d.external_ids?.imdb_id || d.imdb_id || null,
     platforms: [...new Set([...(pt.flatrate || []), ...(pt.free || []), ...(pt.ads || [])].map((p) => p.provider_name))],
@@ -184,3 +193,9 @@ export async function full(id) {
   return { ...d, last, counts, rating: r, airing: a, ep: when && { s: ep.s, n: ep.n, name: ep.name, type: ep.type, when: +when, timed } };
 }
 export const img = (p, w) => (p && /^\/[\w.-]+$/.test(p) ? `https://image.tmdb.org/t/p/${w}${p}` : null);
+
+// As partes de uma saga de filmes, por ordem de estreia.
+export const collection = (cid) => cached('col:' + cid, 72 * H, async () => {
+  const j = await tmdb('/collection/' + Number(cid));
+  return (j.parts || []).map((x) => slim(x, true)).sort((a, b) => (a.first || '9999').localeCompare(b.first || '9999'));
+});
