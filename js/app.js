@@ -572,6 +572,31 @@ async function extras(d) {
   const a = $('#saga'), b = $('#morelike');
   if (a) a.innerHTML = sagaHtml(d); if (b) b.innerHTML = moreHtml(d);
 }
+// Sinopses dos episódios: o último que viram à vista, o seguinte escondido (pode estragar a surpresa).
+EX.eps = {};
+const epsOf = (id, s) => EX.eps[`${id}:${s}`];
+function loadEps(id, seasons, then) {
+  const miss = [...new Set(seasons)].filter((s) => s > 0 && !epsOf(id, s));
+  if (!miss.length) return;
+  miss.forEach((s) => { EX.eps[`${id}:${s}`] = []; });
+  Promise.all(miss.map((s) => api.season(id, s).then((l) => { EX.eps[`${id}:${s}`] = l; }).catch(() => {}))).then(then);
+}
+const epOf = (id, e) => e && (epsOf(id, e.s) || []).find((x) => x.n === e.n);
+const epName = (x) => (x?.name ? ` · ${esc(x.name)}` : '');
+const epOv = (x) => (x?.ov ? `<p class="epov"${x.en ? ' lang="en"' : ''}>${esc(x.ov)}${x.en ? ' <span class="dim">(em inglês)</span>' : ''}</p>` : '');
+function epsHtml(s, d) {
+  if (s?.status !== 'watching' || !s.prog || isM(d.id)) return '';
+  const last = s.prog.n ? s.prog : null, next = behind(s, d) ? following(s.prog, d) : null;
+  const a = epOf(d.id, last), b = epOf(d.id, next);
+  if (!a?.ov && !b?.ov && !a?.name && !b?.name) return '';
+  return `<div class="epbox">${last && (a?.name || a?.ov) ? `<div class="ep1"><p class="epk">O último que viram, ${epCode(last)}${epName(a)}</p>${epOv(a)}</div>` : ''}
+  ${next && (b?.name || b?.ov) ? `<details class="ep1 nx"><summary><span class="epk">A seguir, ${epCode(next)}${epName(b)}</span>${b?.ov ? '<span class="dim">Ler a sinopse</span>' : ''}</summary>${epOv(b)}</details>` : ''}</div>`;
+}
+function wantEps(d) {
+  const s = S.shows[d.id]; if (s?.status !== 'watching' || !s.prog || isM(d.id)) return;
+  const n = behind(s, d) ? following(s.prog, d) : null;
+  loadEps(d.id, [s.prog.s, n?.s].filter(Boolean), () => { const e = $('#sheet #eps'); if (e && S.cur?.id === d.id) e.innerHTML = epsHtml(S.shows[d.id], d); });
+}
 const mini = (x, extra = '') => `<button class="pc" data-a="open" data-id="${x.id}">${poster(x)}<b>${esc(x.title)}</b>${extra}</button>`;
 function sagaHtml(d) {
   const g = EX.saga[d.id]; if (!g || g.parts.length < 2) return '';
@@ -589,6 +614,7 @@ function moreHtml(d) {
   return `<h2 class="lb">Mais como ${isM(d.id) ? 'este' : 'esta'}</h2><div class="shelf mini">${l.map((x) => mini(x, ['want', 'watching', 'seen'].includes(S.shows[x.id]?.status) ? '<span class="mk">Na lista</span>' : '')).join('')}</div>`;
 }
 function drawShow(d) {
+  queueMicrotask(() => wantEps(d));
   const s = S.shows[d.id], a = d.airing, u = api.img(d.backdrop, 'w1280');
   sheet.dataset.d = d.id; S.cur = d;
   const dd = (t, v) => (v ? `<div><dt>${t}</dt><dd>${v}</dd></div>` : '');
@@ -627,7 +653,7 @@ function progress(s, d) {
   const p = s.prog || { s: 0, n: 0 }, ps = Math.min(p.s, top), max = ps === d.last?.s ? d.last.n : d.counts[ps] || 0, n = behind(s, d);
   return `<h2 class="lb" id="prog">Último episódio que viram</h2><div class="two"><label class="sel"><span class="vh">Temporada</span><select data-c="ps" data-id="${d.id}">${p.s ? '' : opt(0, 0, 'Temporada')}${list(top).map((x) => opt(x, ps, `Temporada ${x}`)).join('')}</select></label>
   <label class="sel"><span class="vh">Episódio</span><select data-c="pn" data-id="${d.id}" ${p.s ? '' : 'disabled'}>${opt(0, p.n, 'Nenhum')}${list(max).map((x) => opt(x, Math.min(p.n, max), `Episódio ${x}`)).join('')}</select></label></div>
-  <p class="dim">${!s.prog ? 'Digam onde vão, e a app conta o que falta.' : n ? (n === 1 ? 'Falta 1 episódio.' : `Faltam ${n} episódios.`) : 'Estão em dia.'}</p>${seenNext(s, d)}${!s.prog || n ? `<button class="btn" data-a="caught" data-id="${d.id}">${icon('check')}Já vimos tudo o que saiu</button>` : ''}`;
+  <p class="dim">${!s.prog ? 'Digam onde vão, e a app conta o que falta.' : n ? (n === 1 ? 'Falta 1 episódio.' : `Faltam ${n} episódios.`) : 'Estão em dia.'}</p><div id="eps">${epsHtml(s, d)}</div>${seenNext(s, d)}${!s.prog || n ? `<button class="btn" data-a="caught" data-id="${d.id}">${icon('check')}Já vimos tudo o que saiu</button>` : ''}`;
 }
 // O próximo episódio, pronto a marcar, logo no topo da ficha (é aqui que o widget do iPhone vem dar).
 function seenNext(s, d) {
@@ -756,8 +782,11 @@ const A = {
     const id = +b.dataset.id, s = S.shows[id], d = S.info[id], l = [];
     for (let e = following(s.prog, d); l.length < 60 && idx(d, e.s, e.n) <= idx(d, d.last.s, d.last.n); e = following(e, d)) l.push(e);
     openId = null; delete sheet.dataset.d;
-    sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="sb top"><h1>Até onde viram?</h1><p class="dim">${esc(s.title)}. Toquem no último episódio que viram.</p><div class="eps">${l.map((e) => `<button class="btn" data-a="upto" data-id="${id}" data-s="${e.s}" data-n="${e.n}">${epCode(e)}</button>`).join('')}</div></div>`;
+    // Com o título e a sinopse de cada um, para saberem qual foi o último sem adivinhar.
+    const rows = () => l.map((e) => { const x = epOf(id, e); return `<button class="eprow" data-a="upto" data-id="${id}" data-s="${e.s}" data-n="${e.n}"><b>${epCode(e)}${epName(x)}</b>${x?.ov ? `<span${x.en ? ' lang="en"' : ''}>${esc(x.ov)}</span>` : ''}</button>`; }).join('');
+    sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="sb top"><h1>Até onde viram?</h1><p class="dim">${esc(s.title)}. Toquem no último episódio que viram.</p><div class="eplist">${rows()}</div></div>`;
     if (!sheet.open) sheet.showModal();
+    loadEps(id, l.map((e) => e.s), () => { const b = $('#sheet .eplist'); if (b) b.innerHTML = rows(); });
   },
   upto(b) { const id = +b.dataset.id, p = { s: +b.dataset.s, n: +b.dataset.n }; sheet.close(); save(id, { prog: p }, `${S.shows[id].title}: vistos até ao ${epCode(p)}`); },
   caught(b) { const l = S.cur.last; if (l) save(+b.dataset.id, { prog: { s: l.s, n: l.n } }); },

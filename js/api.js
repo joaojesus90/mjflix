@@ -195,6 +195,16 @@ export async function full(id) {
 export const img = (p, w) => (p && /^\/[\w.-]+$/.test(p) ? `https://image.tmdb.org/t/p/${w}${p}` : null);
 
 // As partes de uma saga de filmes, por ordem de estreia.
+// Os episódios de uma temporada, com título e sinopse. Português quando o TMDB o tem, senão inglês.
+export const season = (id, s) => cached(`se:${Number(id)}:${Number(s)}`, 24 * H, async () => {
+  const [pt, en] = await Promise.all([tmdb(`/tv/${Number(id)}/season/${Number(s)}`, { language: 'pt-PT' }), tmdb(`/tv/${Number(id)}/season/${Number(s)}`)]);
+  const byN = Object.fromEntries((en.episodes || []).map((e) => [e.episode_number, e]));
+  const generic = (t) => !t || /^(epis[óo]dio|episode)\s*\d+$/i.test(t.trim());
+  return (pt.episodes || en.episodes || []).map((e) => {
+    const o = byN[e.episode_number] || {}, ptOv = e.overview?.trim();
+    return { s: Number(s), n: e.episode_number, name: generic(e.name) ? o.name || e.name || '' : e.name, ov: ptOv || o.overview?.trim() || '', en: !ptOv && !!o.overview?.trim(), date: e.air_date || o.air_date || null, run: e.runtime || o.runtime || null };
+  });
+});
 export const collection = (cid) => cached('col:' + cid, 72 * H, async () => {
   const j = await tmdb('/collection/' + Number(cid));
   return (j.parts || []).map((x) => slim(x, true)).sort((a, b) => (a.first || '9999').localeCompare(b.first || '9999'));
