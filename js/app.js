@@ -40,7 +40,9 @@ let store, session, busy = 0, findBusy = 0;
 const isM = (id) => api.isMov(id);
 const mov = () => S.mode === 'movie';
 const ofMode = (s) => isM(s.id) === mov();
-const F = () => ({ ...S.f, type: S.mode });
+// A nota mínima vale para os dois (fica guardada na lista partilhada).
+const minOf = (m = S.mode) => +(S.meta?.min?.[m] || 0);
+const F = () => ({ ...S.f, type: S.mode, min: minOf(), minReal: !!S.meta?.min?.real });
 // O artigo certo para cada título: "esta série", "este filme".
 const este = (id) => (isM(id) ? 'este' : 'esta');
 const things = (l) => { const m = l.filter((x) => isM(x.id)).length; return m === l.length ? (l.length === 1 ? 'filme' : 'filmes') : m ? 'títulos' : l.length === 1 ? 'série' : 'séries'; };
@@ -56,6 +58,8 @@ function setMode(v) {
   if (S.list === 'watching' && v === 'movie') S.list = 'want';
   return true;
 }
+
+const dec = (x) => String(x).replace('.', ',');
 
 /* ---------- formatos ---------- */
 const num = (n) => Number(n).toLocaleString('pt-PT', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -270,7 +274,7 @@ function nextLine(d) {
 const chip = (g, v, label) => `<button class="chip" data-a="filter" data-g="${g}" data-v="${v}" aria-pressed="${S.f[g] === v}">${label}</button>`;
 function vSug() {
   return `${modeSw()}<h1>${mov() ? 'Que filme vemos?' : 'O que vemos a seguir?'}</h1>
-  <div class="chips" role="group" aria-label="Filtros">${Object.values(S.f).some(Boolean) ? `<button class="chip clr" data-a="resetf">${icon('x')}Limpar</button>` : ''}${mov() ? '' : `${chip('kind', 'ficcao', 'Ficção')}${chip('kind', 'reality', 'Reality e concursos')}<i></i>`}${Object.entries(MOODS).map(([k, m]) => chip('mood', k, m.label)).join('')}<i></i>${Object.entries(lengthsOf(mov())).map(([k, m]) => chip('length', k, m.label)).join('')}</div>
+  <div class="chips" role="group" aria-label="Filtros">${Object.values(S.f).some(Boolean) ? `<button class="chip clr" data-a="resetf">${icon('x')}Limpar</button>` : ''}${mov() ? '' : `${chip('kind', 'ficcao', 'Ficção')}${chip('kind', 'reality', 'Reality e concursos')}<i></i>`}${Object.entries(MOODS).map(([k, m]) => chip('mood', k, m.label)).join('')}<i></i>${Object.entries(lengthsOf(mov())).map(([k, m]) => chip('length', k, m.label)).join('')}</div>${minOf() ? `<p class="minr">${icon('star')}Só com IMDb ${dec(minOf())} ou mais<button class="lnk" data-a="settings">Mudar</button></p>` : ''}
   ${S.sugErr ? errBox(S.sugErr, 'resug') : !S.sug ? '<div class="car" aria-busy="true" aria-label="A escolher sugestões"><div class="sk card"></div><div class="sk card"></div></div>'
     : !S.sug.length && S.dry ? `<div class="empty"><h2>Já não há mais com estes filtros</h2><p>Tirem um filtro, ou voltem a ver as que já passaram.</p><button class="btn pri" data-a="resetf">Limpar filtros</button></div>`
     : `<div class="car">${S.sug.map(sugCard).join('')}${S.sug.length < 5 && !S.dry ? '<div class="sk card"></div>' : ''}</div><button class="btn wide" data-a="more">${icon('refresh')}Trocar ${S.sug.length === 5 ? 'as 5' : 'todas'}</button>${guess()}`}`;
@@ -661,6 +665,7 @@ async function openSettings() {
   sheet.innerHTML = `<button class="ib close" data-a="close" aria-label="Fechar">${icon('x')}</button><div class="sb top set"><h1>Definições</h1>
   <h2 class="lb">Visual</h2><div class="looks" role="group" aria-label="Visual">${Object.entries(LOOKS).map(([k, [t, c]]) => `<button data-a="look" data-v="${k}" aria-pressed="${look() === k}"><i style="background:${c}"></i>${t}</button>`).join('')}</div>
   <div class="folds">
+  ${fold('Nota mínima nas sugestões', minOf('tv') || minOf('movie') ? [minOf('tv') && `Séries ${dec(minOf('tv'))}+`, minOf('movie') && `Filmes ${dec(minOf('movie'))}+`].filter(Boolean).join(', ') : 'Sem mínimo', `<p>Só sugerimos títulos com esta nota no IMDb ou mais. As estreias que ainda não têm nota continuam a aparecer.</p><div class="two">${[['tv', 'Séries'], ['movie', 'Filmes']].map(([k, t]) => `<label class="sel">${t}<select data-c="minr" data-v="${k}">${[0, 6, 6.5, 7, 7.5, 8].map((x) => `<option value="${x}" ${minOf(k) === x ? 'selected' : ''}>${x ? dec(x) + ' ou mais' : 'Sem mínimo'}</option>`).join('')}</select></label>`).join('')}</div><label class="chk"><input type="checkbox" data-c="minreal" ${S.meta?.min?.real ? '' : 'checked'}> Reality shows sem mínimo <span class="dim">(costumam ter notas mais baixas no IMDb)</span></label><p class="dim">Vale para os dois.</p>`)}
   ${fold('Conta', cloud ? esc(S.user?.email || '') : 'Só neste aparelho', cloud ? `<p>A lista é partilhada entre os dois. Nesta sessão está:</p>${whoBtns()}` + '<button class="btn" data-a="logout">Terminar sessão</button>' : '<p>A lista está só neste aparelho, sem partilha.</p>')}
   ${cloud && !DEMO ? fold('Avisos de episódios', 'No telemóvel, quando sai um episódio', '<div id="avisos"><p class="dim">A ver o estado</p></div>') : ''}
   ${S.casaId ? fold('A nossa casa', US.map(([n]) => n).join(' e '), `<p>${joined() ? 'Estão os dois ligados à mesma lista.' : `${esc(other()?.n || 'A outra pessoa')} ainda não entrou. Manda-lhe o convite.`}</p><button class="btn pri wide" data-a="invite">${icon('ext')}Enviar convite</button><p class="dim">O convite serve para entrar nesta casa. Não o partilhem com mais ninguém.</p><p class="dim">${esc(S.casa?.por || 'Quem gere a app')} vê se estão a usar a app (quantos títulos têm e quando entraram), mas não vê o que está na vossa lista.</p>`) : ''}
@@ -879,6 +884,18 @@ document.addEventListener('change', (e) => {
   if (c === 'upto') save(id, v < 0 ? { part: true, upTo: S.cur.last?.s || S.cur.seasons } : { part: false, upTo: v });
   if (c === 'ps' && v) { const l = S.cur.last; save(id, { prog: { s: v, n: l && v === l.s ? 0 : S.cur.counts[v] || 0 } }); }
   if (c === 'pn') save(id, { prog: { s: S.shows[id].prog.s, n: v } });
+  if (c === 'minr' || c === 'minreal') {
+    const cur = { tv: 0, movie: 0, real: false, ...(S.meta.min || {}) };
+    if (c === 'minr') cur[e.target.dataset.v] = v; else cur.real = !e.target.checked;
+    S.meta.min = cur;
+    Promise.resolve(store.setMeta({ min: cur })).catch(() => toast('Não ficou guardado. Tentem outra vez.'));
+    // As sugestões dos dois lados voltam a ser escolhidas com a nota nova.
+    S.keep = {}; S.sug = null; S.dry = false; busy++;
+    if (S.tab === 'sug') loadSug();
+    const t = sheet.querySelector('.fold[open] summary .dim');
+    if (t && c === 'minr') t.textContent = [cur.tv && `Séries ${dec(cur.tv)}+`, cur.movie && `Filmes ${dec(cur.movie)}+`].filter(Boolean).join(', ') || 'Sem mínimo';
+    toast(c === 'minr' ? (v ? `${e.target.dataset.v === 'movie' ? 'Filmes' : 'Séries'}: só IMDb ${dec(v)} ou mais` : 'Sem nota mínima') : (cur.real ? 'Reality shows também com mínimo' : 'Reality shows sem mínimo'));
+  }
 });
 let typeT;
 document.addEventListener('input', (e) => {

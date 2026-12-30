@@ -119,7 +119,7 @@ h1,.big,.mark,.ept,.kask b,.card h2{font-family:var(--fd)}
 /* progresso e quem viu */
 .rowb{display:flex;align-items:center;gap:12px}.rowb .row{flex:1;min-width:0}.sm{width:auto;flex:none;min-height:44px;padding:8px 14px}
 .lb{font-size:1rem;margin:22px 0 8px}.lb+.seg{margin-top:0!important}.sel{display:block;font-weight:600}.sel select{display:block;width:100%;min-height:48px;margin-top:6px;background:var(--s1);color:var(--tx);border:1px solid var(--line);border-radius:var(--r);padding:0 12px;font:inherit;font-weight:500}.sel select:disabled{opacity:.5}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px}.two+.dim+.btn{margin-top:10px}.two .sel select{margin:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px}.two+.dim+.btn{margin-top:10px}.two .sel select{margin:6px 0 0}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .bigp{width:min(100%,calc((100dvh - 480px)*.667))}
 @media(min-width:700px){.rowb{max-width:620px}}
@@ -205,3 +205,4 @@ a.btn{color:inherit;text-decoration:none}.pitch{list-style:none;padding:0;margin
 @keyframes pop{0%{transform:scale(.4)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
 .eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin-top:16px}.eps .btn{min-height:48px;padding:0 8px;font-variant-numeric:tabular-nums}
 #sheet [data-a=plus]+[data-a=caught]{margin-top:8px}
+.minr{display:flex;align-items:center;gap:6px;margin:-4px 0 14px;font-size:.875rem;color:var(--dim)}.minr .i{width:15px;height:15px}.minr .lnk{margin-left:auto}.chk{display:flex;align-items:center;gap:10px;margin:14px 0 4px;min-height:44px;flex-wrap:wrap}.chk input{width:20px;height:20px;accent-color:var(--pri)}.chk .dim{flex-basis:100%;margin-left:30px;font-size:.8125rem}

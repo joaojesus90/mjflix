@@ -176,9 +176,15 @@ export async function pick(list, f, skip, brain, n = 5, have = []) {
     const i = rest.findIndex((c) => c.th?.length && !c.src.length);
     if (i > 2) rest.splice(2, 0, rest.splice(i, 1)[0]);
   }
+  // Nota mínima escolhida nas Definições. Sem nota ainda (estreias), passa. Os reality podem ficar de fora do mínimo.
+  const low = (c) => { const m = f.min && !(f.minReal === false && isReality(c)) ? f.min : 0; return m && c.votes >= 300 && c.vote < m - 1; };
   const take = async (c) => {
+    if (low(c)) return false; // o TMDB já mostra que fica muito abaixo: nem vale a pena perguntar ao IMDb
     let d; try { d = await api.full(c.id); } catch (e) { if (e instanceof api.KeyError) throw e; return false; }
     if (len && !(d.runtime >= len.min && d.runtime <= len.max)) return false;
+    const m = f.min && !(f.minReal === false && isReality(c)) ? f.min : 0;
+    const score = d.rating?.imdb ?? (c.votes >= 50 ? c.vote : null);
+    if (m && score != null && score < m) return false;
     const o = c.src[0]?.s.id; if (o) used[o] = (used[o] || 0) + 1;
     const tags = [...new Set([...c.tags, ...(d.tags || [])])], x = { ...c, ...d, tags };
     out.push({ ...x, p: chance(brain, feats(x), c.link), why: reason(c, d) });
@@ -187,14 +193,14 @@ export async function pick(list, f, skip, brain, n = 5, have = []) {
   const mixed = !f.kind && !f.mood;
   // Um tema não ocupa mais de duas das cinco, para as sugestões não ficarem todas iguais.
   const perTheme = (c) => mixed && c.th?.[0] && all().filter((x) => x.th?.[0] === c.th[0]).length >= 2;
-  let tries = 0;
+  let tries = 0; const cap = f.min ? 30 : 0;
   for (const c of rest) {
-    if (out.length >= n || tries > 40) break;
+    if (out.length >= n || tries > 40 + cap) break;
     const o = c.src[0]?.s.id, r = isReality(c);
     if ((o && (used[o] || 0) >= 2) || perTheme(c)) continue;
     if (mixed && (r ? all().filter(isReality).length >= 2 : all().filter((x) => !isReality(x)).length >= total - 1 && rest.some((x) => isReality(x)))) continue;
     tries++; await take(c);
   }
-  for (const c of rest) { if (out.length >= n || tries > 50) break; if (!out.some((x) => x.id === c.id)) { tries++; await take(c); } }
+  for (const c of rest) { if (out.length >= n || tries > 50 + cap) break; if (!out.some((x) => x.id === c.id)) { tries++; await take(c); } }
   return out.sort((a, b) => b.p - a.p);
 }
